@@ -14,7 +14,7 @@ backend:
 	cd backend && go run $(GOFLAGS) ./cmd/server
 
 frontend:
-	cd frontend && npm install && npm run dev
+	bun install && bun run dev
 
 test: db
 	podman compose exec -T db psql -U shop -d shop -tc "SELECT 1 FROM pg_database WHERE datname = 'shop_test'" | grep -q 1 || \
@@ -43,4 +43,4 @@ migrate-status:
 
 check:
 	cd backend && go build ./... && go vet ./...
-	cd frontend && npm install && npm run build
+	bun install && bun run build

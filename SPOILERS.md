@@ -275,7 +275,7 @@ with a small stress test of that package. There may be other mistakes that weren
 <details>
 <summary>R1 (easy)</summary>
 
-- **Where:** `frontend/src/pages/Catalog.tsx`, search `useEffect`
+- **Where:** `src/pages/Catalog.tsx`, search `useEffect`
 - **What's wrong:** Every keystroke starts a request and whichever answers last wins, so results for an old search can replace the current ones.
 - **How to trigger it:** Delay `/api/products?q=m` in the browser or a proxy and type "mug".
 - **Fix:** Ignore outdated answers in the effect's cleanup (see `Orders.tsx`) or use an `AbortController`. Debounce as well.
@@ -285,7 +285,7 @@ with a small stress test of that package. There may be other mistakes that weren
 <details>
 <summary>R2 (easy)</summary>
 
-- **Where:** `frontend/src/pages/Checkout.tsx`, `placeOrder`
+- **Where:** `src/pages/Checkout.tsx`, `placeOrder`
 - **What's wrong:** The button stays enabled while ordering, and each click makes a new idempotency key, which defeats its purpose. Combined with D8 this creates two orders.
 - **How to trigger it:** Double-click "Place order".
 - **Fix:** Create the key once per checkout attempt and keep it in a ref, and disable the button while the request runs.
@@ -295,7 +295,7 @@ with a small stress test of that package. There may be other mistakes that weren
 <details>
 <summary>R3 (medium)</summary>
 
-- **Where:** `frontend/src/pages/CartPage.tsx`, `+` and `−` buttons
+- **Where:** `src/pages/CartPage.tsx`, `+` and `−` buttons
 - **What's wrong:** The new quantity is computed from the rendered value, which only changes once the server answers. Quick clicks all send the same number.
 - **How to trigger it:** Slow the network down and click `+` four times. The quantity goes up by one.
 - **Fix:** Update optimistically with a functional state update, disable the buttons while saving, or let the API accept a change of +1.
@@ -305,7 +305,7 @@ with a small stress test of that package. There may be other mistakes that weren
 <details>
 <summary>R4 (easy)</summary>
 
-- **Where:** `frontend/src/state/cart.tsx`, `CartProvider` effect
+- **Where:** `src/state/cart.tsx`, `CartProvider` effect
 - **What's wrong:** The cart loads once and doesn't depend on the user, so after switching users the previous user's cart stays visible.
 - **How to trigger it:** Add something as Bob, then switch to Carol.
 - **Fix:** Depend on `user.id` and clear the cart on change, or render `<CartProvider key={user.id}>`.
@@ -315,7 +315,7 @@ with a small stress test of that package. There may be other mistakes that weren
 <details>
 <summary>R5 (medium)</summary>
 
-- **Where:** `frontend/src/pages/AdminProducts.tsx`, `ProductForm`
+- **Where:** `src/pages/AdminProducts.tsx`, `ProductForm`
 - **What's wrong:** `useState` reads the product only on first render. Pressing Edit on another row keeps the old values, and saving writes them to the new product.
 - **How to trigger it:** Press Edit on the keyboard, then on the mouse, then Save.
 - **Fix:** Give the form `key={panel.product.id}`, as `StockPanel` has.

@@ -9,7 +9,7 @@ A small e-commerce system with a Go backend, a React frontend and PostgreSQL.
 
 ## Run it
 
-You need Go 1.27+, Node.js 20.19+ and Docker.
+You need Go 1.27+, Node.js 20.19+, Bun and Docker.
 
 ```bash
 make db
@@ -125,7 +125,7 @@ backend/
   internal/interfaces
     httpapi             HTTP handlers
     worker              expires unpaid orders
-frontend/src
+src                   React frontend
   pages, components, state
 ```
 
