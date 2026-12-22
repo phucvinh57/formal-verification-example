@@ -32,6 +32,7 @@ func New(svc application.Services, hub *events.Hub, provider *cardprovider.Provi
 	e := echo.NewWithConfig(echo.Config{
 		Logger:           slog.Default(),
 		HTTPErrorHandler: handleError,
+		Validator:        newInputValidator(),
 		// Otherwise unknown routes run the group middleware and answer 401 instead of 404.
 		NoGroupAutoRegister404Routes: true,
 	})
@@ -124,13 +125,14 @@ func handleError(c *echo.Context, err error) {
 	}
 }
 
-// decode reads the JSON body whatever its Content-Type, unlike c.Bind.
+// decode reads the JSON body whatever its Content-Type, unlike c.Bind, and
+// checks its validate tags.
 func decode(c *echo.Context, into any) error {
 	body := http.MaxBytesReader(c.Response(), c.Request().Body, 1<<20)
 	if err := json.NewDecoder(body).Decode(into); err != nil {
 		return badRequest("The request body isn't valid.")
 	}
-	return nil
+	return c.Validate(into)
 }
 
 func pathID(c *echo.Context) (int64, error) {

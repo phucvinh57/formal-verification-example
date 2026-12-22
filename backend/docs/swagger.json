@@ -1679,10 +1679,14 @@
             "type": "object",
             "properties": {
                 "delayMs": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 60000,
+                    "minimum": 0
                 },
                 "failureRate": {
-                    "type": "number"
+                    "type": "number",
+                    "maximum": 1,
+                    "minimum": 0
                 }
             }
         },
@@ -1802,7 +1806,8 @@
                     "type": "integer"
                 },
                 "quantity": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },
@@ -1856,7 +1861,8 @@
             "type": "object",
             "properties": {
                 "amountCents": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },
@@ -1867,7 +1873,8 @@
                     "type": "string"
                 },
                 "quantity": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },
@@ -1875,7 +1882,15 @@
             "type": "object",
             "properties": {
                 "status": {
-                    "$ref": "#/definitions/order.Status"
+                    "enum": [
+                        "shipped",
+                        "delivered"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/order.Status"
+                        }
+                    ]
                 }
             }
         },
@@ -1883,7 +1898,9 @@
             "type": "object",
             "properties": {
                 "amountCents": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1
                 }
             }
         },

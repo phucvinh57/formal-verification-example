@@ -73,8 +73,12 @@ definitions:
   cardprovider.Settings:
     properties:
       delayMs:
+        maximum: 60000
+        minimum: 0
         type: integer
       failureRate:
+        maximum: 1
+        minimum: 0
         type: number
     type: object
   cart.Cart:
@@ -153,6 +157,7 @@ definitions:
       productId:
         type: integer
       quantity:
+        minimum: 1
         type: integer
     type: object
   httpapi.checkoutInput:
@@ -187,6 +192,7 @@ definitions:
   httpapi.refundInput:
     properties:
       amountCents:
+        minimum: 1
         type: integer
     type: object
   httpapi.restockInput:
@@ -194,16 +200,23 @@ definitions:
       note:
         type: string
       quantity:
+        minimum: 1
         type: integer
     type: object
   httpapi.statusInput:
     properties:
       status:
-        $ref: '#/definitions/order.Status'
+        allOf:
+        - $ref: '#/definitions/order.Status'
+        enum:
+        - shipped
+        - delivered
     type: object
   httpapi.topUpInput:
     properties:
       amountCents:
+        maximum: 100000
+        minimum: 1
         type: integer
     type: object
   order.Item:

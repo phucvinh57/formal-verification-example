@@ -12,8 +12,8 @@ import (
 )
 
 type Settings struct {
-	DelayMs     int64   `json:"delayMs"`
-	FailureRate float64 `json:"failureRate"`
+	DelayMs     int64   `json:"delayMs" validate:"min=0,max=60000" message:"Use a delay of 0 to 60000 ms and a failure rate of 0 to 1."`
+	FailureRate float64 `json:"failureRate" validate:"min=0,max=1" message:"Use a delay of 0 to 60000 ms and a failure rate of 0 to 1."`
 }
 
 type Charge struct {

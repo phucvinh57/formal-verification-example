@@ -83,7 +83,7 @@ func (a *API) me(c *echo.Context) error {
 }
 
 type topUpInput struct {
-	AmountCents int64 `json:"amountCents"`
+	AmountCents int64 `json:"amountCents" validate:"min=1,max=100000" message:"Add between $0.01 and $1,000."`
 }
 
 // topUp godoc
@@ -131,7 +131,7 @@ func (a *API) getCart(c *echo.Context) error {
 
 type addToCartInput struct {
 	ProductID int64 `json:"productId"`
-	Quantity  int   `json:"quantity"`
+	Quantity  int   `json:"quantity" validate:"min=1" message:"Add at least one item."`
 }
 
 // addToCart godoc

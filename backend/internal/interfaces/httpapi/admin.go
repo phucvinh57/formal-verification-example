@@ -88,7 +88,7 @@ func (a *API) updateProduct(c *echo.Context) error {
 }
 
 type restockInput struct {
-	Quantity int    `json:"quantity"`
+	Quantity int    `json:"quantity" validate:"min=1" message:"Restock at least one unit."`
 	Note     string `json:"note"`
 }
 
@@ -171,7 +171,7 @@ func (a *API) adminListOrders(c *echo.Context) error {
 }
 
 type statusInput struct {
-	Status order.Status `json:"status"`
+	Status order.Status `json:"status" validate:"oneof=shipped delivered" message:"An order can only be marked shipped or delivered."`
 }
 
 // setStatus godoc
@@ -208,7 +208,7 @@ func (a *API) setStatus(c *echo.Context) error {
 }
 
 type refundInput struct {
-	AmountCents int64 `json:"amountCents"`
+	AmountCents int64 `json:"amountCents" validate:"min=1" message:"Refund an amount above zero."`
 }
 
 // refund godoc
@@ -302,9 +302,6 @@ func (a *API) configureProvider(c *echo.Context) error {
 	var in cardprovider.Settings
 	if err := decode(c, &in); err != nil {
 		return err
-	}
-	if in.DelayMs < 0 || in.DelayMs > 60000 || in.FailureRate < 0 || in.FailureRate > 1 {
-		return badRequest("Use a delay of 0 to 60000 ms and a failure rate of 0 to 1.")
 	}
 	a.provider.Configure(in)
 	return a.getProvider(c)

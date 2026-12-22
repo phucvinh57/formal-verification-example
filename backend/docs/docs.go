@@ -1687,10 +1687,14 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "delayMs": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 60000,
+                    "minimum": 0
                 },
                 "failureRate": {
-                    "type": "number"
+                    "type": "number",
+                    "maximum": 1,
+                    "minimum": 0
                 }
             }
         },
@@ -1810,7 +1814,8 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "quantity": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },
@@ -1864,7 +1869,8 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "amountCents": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },
@@ -1875,7 +1881,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "quantity": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },
@@ -1883,7 +1890,15 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "status": {
-                    "$ref": "#/definitions/order.Status"
+                    "enum": [
+                        "shipped",
+                        "delivered"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/order.Status"
+                        }
+                    ]
                 }
             }
         },
@@ -1891,7 +1906,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "amountCents": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1
                 }
             }
         },
