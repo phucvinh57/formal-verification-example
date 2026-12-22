@@ -4,3 +4,4 @@ dist/
 backend/bin/
 .env
 .DS_Store
+traces/
