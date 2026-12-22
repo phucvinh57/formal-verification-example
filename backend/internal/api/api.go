@@ -10,7 +10,9 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	httpSwagger "github.com/swaggo/http-swagger/v2"
 
+	_ "github.com/phucvinh57/formal-verification-example/backend/docs" // registers the OpenAPI spec
 	"github.com/phucvinh57/formal-verification-example/backend/internal/events"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/model"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/payment"
@@ -58,6 +60,7 @@ func New(pool *pgxpool.Pool, svc *service.Service, hub *events.Hub, provider *pa
 	mux.HandleFunc("GET /api/admin/dashboard", handle(a.admin(a.dashboard)))
 	mux.HandleFunc("GET /api/admin/provider", handle(a.admin(a.getProvider)))
 	mux.HandleFunc("PUT /api/admin/provider", handle(a.admin(a.configureProvider)))
+	mux.Handle("GET /swagger/", httpSwagger.WrapHandler)
 	return mux
 }
 
@@ -108,7 +111,11 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 	}
-	writeJSON(w, status, map[string]string{"error": message})
+	writeJSON(w, status, errorResponse{Error: message})
+}
+
+type errorResponse struct {
+	Error string `json:"error"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

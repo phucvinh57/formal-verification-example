@@ -9,7 +9,7 @@ A small e-commerce system with a Go backend, a React frontend and PostgreSQL.
 
 ## Run it
 
-You need Go 1.25+, Node.js 20.19+ and Docker.
+You need Go 1.27+, Node.js 20.19+ and Docker.
 
 ```bash
 make db
@@ -32,6 +32,9 @@ Then open http://127.0.0.1:5173.
 | `make test` | Backend tests for everyday use, on a separate `shop_test` database |
 | `make check` | Compiles, vets and type-checks everything |
 | `make reset` | Restores the demo data. Stop the backend first |
+| `make swagger` | Regenerates the API docs in `backend/docs` from the handler comments |
+| `make migration name=add_something` | Creates a new migration in `backend/internal/store/migrations` |
+| `make migrate-up`, `make migrate-status`, `make migrate-down` | Applies pending migrations, shows their state, or rolls back the latest one. The backend also applies pending ones at start |
 
 `GOFLAGS` is passed to Go, for example `make backend GOFLAGS=-race`.
 
@@ -139,6 +142,8 @@ An admin can also change the card provider's delay and failure rate on the dashb
 record of charges too. That record is kept in memory and is lost when the backend restarts.
 
 ## API
+
+Swagger UI is at http://127.0.0.1:8080/swagger/index.html while the backend runs.
 
 | Method and path | Body |
 |---|---|

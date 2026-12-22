@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE IF NOT EXISTS users (
     id           BIGSERIAL PRIMARY KEY,
     name         TEXT NOT NULL,
@@ -97,3 +98,7 @@ CREATE TABLE IF NOT EXISTS stock_movements (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS stock_movements_product ON stock_movements (product_id, id);
+
+-- +goose Down
+DROP TABLE stock_movements, refunds, payments, coupon_redemptions, order_items,
+    orders, coupons, cart_items, products, users;

@@ -21,6 +21,7 @@ function AdminOnly() {
   return user.role === "admin" ? <Outlet /> : <Navigate to="/" replace />;
 }
 
+// biome-ignore lint/style/noNonNullAssertion: <allow>
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>

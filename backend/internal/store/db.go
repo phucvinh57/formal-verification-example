@@ -4,17 +4,20 @@ package store
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 )
 
-//go:embed schema.sql
-var schemaSQL string
+//go:embed migrations/*.sql
+var migrationFS embed.FS
 
 //go:embed seed.sql
 var seedSQL string
@@ -39,10 +42,10 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Migrate creates missing tables and loads the demo data into an empty database.
+// Migrate applies pending migrations and loads the demo data into an empty database.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	if _, err := pool.Exec(ctx, schemaSQL); err != nil {
-		return fmt.Errorf("apply schema: %w", err)
+	if err := migrateUp(ctx, pool); err != nil {
+		return fmt.Errorf("apply migrations: %w", err)
 	}
 	var seeded bool
 	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users)`).Scan(&seeded); err != nil {
@@ -57,10 +60,26 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	})
 }
 
+func migrateUp(ctx context.Context, pool *pgxpool.Pool) error {
+	dir, err := fs.Sub(migrationFS, "migrations")
+	if err != nil {
+		return err
+	}
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close()
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, dir)
+	if err != nil {
+		return err
+	}
+	_, err = provider.Up(ctx)
+	return err
+}
+
 // Reset removes every shop table. Call Migrate afterwards to recreate them.
 func Reset(ctx context.Context, pool *pgxpool.Pool) error {
 	_, err := pool.Exec(ctx, `DROP TABLE IF EXISTS stock_movements, refunds, payments,
-		coupon_redemptions, order_items, orders, coupons, cart_items, products, users`)
+		coupon_redemptions, order_items, orders, coupons, cart_items, products, users,
+		goose_db_version`)
 	return err
 }
 

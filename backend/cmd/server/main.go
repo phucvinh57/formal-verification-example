@@ -21,6 +21,12 @@ import (
 	"github.com/phucvinh57/formal-verification-example/backend/internal/worker"
 )
 
+// @title						Corner Shop API
+// @version					1.0
+// @BasePath					/api
+// @securityDefinitions.apikey	UserID
+// @in							header
+// @name						X-User-ID
 func main() {
 	reset := flag.Bool("reset", false, "recreate the database with the demo data, then exit")
 	flag.Parse()
