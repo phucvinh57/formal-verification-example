@@ -1,80 +1,92 @@
 basePath: /api
 definitions:
-  api.addToCartInput:
+  application.Dashboard:
     properties:
+      byStatus:
+        items:
+          $ref: '#/definitions/application.StatusSummary'
+        type: array
+      lowStock:
+        items:
+          $ref: '#/definitions/catalog.Product'
+        type: array
+      orders:
+        type: integer
+      revenueCents:
+        type: integer
+      topProducts:
+        items:
+          $ref: '#/definitions/application.TopProduct'
+        type: array
+    type: object
+  application.ProductInput:
+    properties:
+      active:
+        type: boolean
+      category:
+        type: string
+      description:
+        type: string
+      emoji:
+        type: string
+      name:
+        type: string
+      priceCents:
+        type: integer
+      stock:
+        description: opening stock, used on creation only
+        type: integer
+    type: object
+  application.StatusSummary:
+    properties:
+      orders:
+        type: integer
+      status:
+        $ref: '#/definitions/order.Status'
+      totalCents:
+        type: integer
+    type: object
+  application.TopProduct:
+    properties:
+      emoji:
+        type: string
+      name:
+        type: string
       productId:
         type: integer
-      quantity:
+      units:
         type: integer
     type: object
-  api.checkoutInput:
-    properties:
-      coupon:
-        type: string
-    type: object
-  api.errorResponse:
-    properties:
-      error:
-        type: string
-    type: object
-  api.payInput:
-    properties:
-      method:
-        type: string
-    type: object
-  api.providerView:
-    properties:
-      charges:
-        items:
-          $ref: '#/definitions/payment.Charge'
-        type: array
-      settings:
-        $ref: '#/definitions/payment.Settings'
-    type: object
-  api.quantityInput:
-    properties:
-      quantity:
-        type: integer
-    type: object
-  api.refundInput:
+  cardprovider.Charge:
     properties:
       amountCents:
         type: integer
-    type: object
-  api.restockInput:
-    properties:
-      note:
+      createdAt:
         type: string
-      quantity:
-        type: integer
-    type: object
-  api.statusInput:
-    properties:
-      status:
-        $ref: '#/definitions/model.Status'
-    type: object
-  api.topUpInput:
-    properties:
-      amountCents:
-        type: integer
-    type: object
-  events.Event:
-    properties:
+      id:
+        type: string
       orderId:
         type: integer
-      status:
-        $ref: '#/definitions/model.Status'
+      refundedCents:
+        type: integer
     type: object
-  model.Cart:
+  cardprovider.Settings:
+    properties:
+      delayMs:
+        type: integer
+      failureRate:
+        type: number
+    type: object
+  cart.Cart:
     properties:
       items:
         items:
-          $ref: '#/definitions/model.CartItem'
+          $ref: '#/definitions/cart.Item'
         type: array
       subtotalCents:
         type: integer
     type: object
-  model.CartItem:
+  cart.Item:
     properties:
       available:
         type: integer
@@ -89,70 +101,7 @@ definitions:
       quantity:
         type: integer
     type: object
-  model.Dashboard:
-    properties:
-      byStatus:
-        items:
-          $ref: '#/definitions/model.StatusSummary'
-        type: array
-      lowStock:
-        items:
-          $ref: '#/definitions/model.Product'
-        type: array
-      orders:
-        type: integer
-      revenueCents:
-        type: integer
-      topProducts:
-        items:
-          $ref: '#/definitions/model.TopProduct'
-        type: array
-    type: object
-  model.Order:
-    properties:
-      couponCode:
-        type: string
-      createdAt:
-        type: string
-      discountCents:
-        type: integer
-      expiresAt:
-        type: string
-      id:
-        type: integer
-      items:
-        items:
-          $ref: '#/definitions/model.OrderItem'
-        type: array
-      paymentMethod:
-        type: string
-      refundedCents:
-        type: integer
-      status:
-        $ref: '#/definitions/model.Status'
-      subtotalCents:
-        type: integer
-      totalCents:
-        type: integer
-      userId:
-        type: integer
-      userName:
-        type: string
-    type: object
-  model.OrderItem:
-    properties:
-      emoji:
-        type: string
-      name:
-        type: string
-      priceCents:
-        type: integer
-      productId:
-        type: integer
-      quantity:
-        type: integer
-    type: object
-  model.Product:
+  catalog.Product:
     properties:
       active:
         type: boolean
@@ -175,7 +124,133 @@ definitions:
       stock:
         type: integer
     type: object
-  model.Quote:
+  catalog.StockMovement:
+    properties:
+      createdAt:
+        type: string
+      delta:
+        type: integer
+      id:
+        type: integer
+      note:
+        type: string
+      productId:
+        type: integer
+    type: object
+  customer.User:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+      role:
+        type: string
+      walletCents:
+        type: integer
+    type: object
+  httpapi.addToCartInput:
+    properties:
+      productId:
+        type: integer
+      quantity:
+        type: integer
+    type: object
+  httpapi.checkoutInput:
+    properties:
+      coupon:
+        type: string
+    type: object
+  httpapi.errorResponse:
+    properties:
+      error:
+        type: string
+    type: object
+  httpapi.payInput:
+    properties:
+      method:
+        type: string
+    type: object
+  httpapi.providerView:
+    properties:
+      charges:
+        items:
+          $ref: '#/definitions/cardprovider.Charge'
+        type: array
+      settings:
+        $ref: '#/definitions/cardprovider.Settings'
+    type: object
+  httpapi.quantityInput:
+    properties:
+      quantity:
+        type: integer
+    type: object
+  httpapi.refundInput:
+    properties:
+      amountCents:
+        type: integer
+    type: object
+  httpapi.restockInput:
+    properties:
+      note:
+        type: string
+      quantity:
+        type: integer
+    type: object
+  httpapi.statusInput:
+    properties:
+      status:
+        $ref: '#/definitions/order.Status'
+    type: object
+  httpapi.topUpInput:
+    properties:
+      amountCents:
+        type: integer
+    type: object
+  order.Item:
+    properties:
+      emoji:
+        type: string
+      name:
+        type: string
+      priceCents:
+        type: integer
+      productId:
+        type: integer
+      quantity:
+        type: integer
+    type: object
+  order.Order:
+    properties:
+      couponCode:
+        type: string
+      createdAt:
+        type: string
+      discountCents:
+        type: integer
+      expiresAt:
+        type: string
+      id:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/order.Item'
+        type: array
+      paymentMethod:
+        type: string
+      refundedCents:
+        type: integer
+      status:
+        $ref: '#/definitions/order.Status'
+      subtotalCents:
+        type: integer
+      totalCents:
+        type: integer
+      userId:
+        type: integer
+      userName:
+        type: string
+    type: object
+  order.Quote:
     properties:
       code:
         type: string
@@ -186,7 +261,7 @@ definitions:
       totalCents:
         type: integer
     type: object
-  model.Status:
+  order.Status:
     enum:
     - pending
     - paid
@@ -204,87 +279,12 @@ definitions:
     - StatusCancelled
     - StatusExpired
     - StatusRefunded
-  model.StatusSummary:
+  order.StatusChanged:
     properties:
-      orders:
-        type: integer
-      status:
-        $ref: '#/definitions/model.Status'
-      totalCents:
-        type: integer
-    type: object
-  model.StockMovement:
-    properties:
-      createdAt:
-        type: string
-      delta:
-        type: integer
-      id:
-        type: integer
-      note:
-        type: string
-      productId:
-        type: integer
-    type: object
-  model.TopProduct:
-    properties:
-      emoji:
-        type: string
-      name:
-        type: string
-      productId:
-        type: integer
-      units:
-        type: integer
-    type: object
-  model.User:
-    properties:
-      id:
-        type: integer
-      name:
-        type: string
-      role:
-        type: string
-      walletCents:
-        type: integer
-    type: object
-  payment.Charge:
-    properties:
-      amountCents:
-        type: integer
-      createdAt:
-        type: string
-      id:
-        type: string
       orderId:
         type: integer
-      refundedCents:
-        type: integer
-    type: object
-  payment.Settings:
-    properties:
-      delayMs:
-        type: integer
-      failureRate:
-        type: number
-    type: object
-  service.ProductInput:
-    properties:
-      active:
-        type: boolean
-      category:
-        type: string
-      description:
-        type: string
-      emoji:
-        type: string
-      name:
-        type: string
-      priceCents:
-        type: integer
-      stock:
-        description: opening stock, used on creation only
-        type: integer
+      status:
+        $ref: '#/definitions/order.Status'
     type: object
 info:
   contact: {}
@@ -299,19 +299,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Dashboard'
+            $ref: '#/definitions/application.Dashboard'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Dashboard figures
@@ -326,20 +326,20 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/model.Order'
+              $ref: '#/definitions/order.Order'
             type: array
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: List all orders
@@ -360,42 +360,42 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.refundInput'
+          $ref: '#/definitions/httpapi.refundInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Order'
+            $ref: '#/definitions/order.Order'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "402":
           description: Payment Required
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Refund an order
@@ -416,38 +416,38 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.statusInput'
+          $ref: '#/definitions/httpapi.statusInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Order'
+            $ref: '#/definitions/order.Order'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Mark an order shipped or delivered
@@ -462,20 +462,20 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/model.Product'
+              $ref: '#/definitions/catalog.Product'
             type: array
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: List all products
@@ -490,30 +490,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.ProductInput'
+          $ref: '#/definitions/application.ProductInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Product'
+            $ref: '#/definitions/catalog.Product'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Create a product
@@ -534,34 +534,34 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.ProductInput'
+          $ref: '#/definitions/application.ProductInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Product'
+            $ref: '#/definitions/catalog.Product'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Update product details
@@ -582,28 +582,28 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/model.StockMovement'
+              $ref: '#/definitions/catalog.StockMovement'
             type: array
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Stock history of a product
@@ -624,38 +624,38 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.restockInput'
+          $ref: '#/definitions/httpapi.restockInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Product'
+            $ref: '#/definitions/catalog.Product'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Restock a product
@@ -669,19 +669,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/api.providerView'
+            $ref: '#/definitions/httpapi.providerView'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Card provider settings and charges
@@ -696,30 +696,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/payment.Settings'
+          $ref: '#/definitions/cardprovider.Settings'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/api.providerView'
+            $ref: '#/definitions/httpapi.providerView'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Set the card provider delay and failure rate
@@ -733,15 +733,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Cart'
+            $ref: '#/definitions/cart.Cart'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Get the cart
@@ -757,34 +757,34 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.addToCartInput'
+          $ref: '#/definitions/httpapi.addToCartInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Cart'
+            $ref: '#/definitions/cart.Cart'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Add an item to the cart
@@ -804,23 +804,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Cart'
+            $ref: '#/definitions/cart.Cart'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Remove a cart item
@@ -840,34 +840,34 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.quantityInput'
+          $ref: '#/definitions/httpapi.quantityInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Cart'
+            $ref: '#/definitions/cart.Cart'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Set the quantity of a cart item (0 removes it)
@@ -887,30 +887,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.checkoutInput'
+          $ref: '#/definitions/httpapi.checkoutInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Order'
+            $ref: '#/definitions/order.Order'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Place an order
@@ -926,30 +926,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.checkoutInput'
+          $ref: '#/definitions/httpapi.checkoutInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Quote'
+            $ref: '#/definitions/order.Quote'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Price the cart with a coupon
@@ -963,15 +963,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.User'
+            $ref: '#/definitions/customer.User'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Current user
@@ -986,16 +986,16 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/model.Order'
+              $ref: '#/definitions/order.Order'
             type: array
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: List my orders
@@ -1015,23 +1015,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Order'
+            $ref: '#/definitions/order.Order'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Get an order
@@ -1051,27 +1051,27 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Order'
+            $ref: '#/definitions/order.Order'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Cancel an order
@@ -1095,23 +1095,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/events.Event'
+            $ref: '#/definitions/order.StatusChanged'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Stream status changes of an order (server-sent events)
@@ -1132,38 +1132,38 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.payInput'
+          $ref: '#/definitions/httpapi.payInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Order'
+            $ref: '#/definitions/order.Order'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "402":
           description: Payment Required
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Pay an order
@@ -1187,12 +1187,12 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/model.Product'
+              $ref: '#/definitions/catalog.Product'
             type: array
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       summary: List active products
       tags:
       - products
@@ -1210,19 +1210,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.Product'
+            $ref: '#/definitions/catalog.Product'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       summary: Get a product
       tags:
       - products
@@ -1235,12 +1235,12 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/model.User'
+              $ref: '#/definitions/customer.User'
             type: array
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       summary: List demo users
       tags:
       - users
@@ -1254,26 +1254,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/api.topUpInput'
+          $ref: '#/definitions/httpapi.topUpInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/model.User'
+            $ref: '#/definitions/customer.User'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/api.errorResponse'
+            $ref: '#/definitions/httpapi.errorResponse'
       security:
       - UserID: []
       summary: Add money to the wallet

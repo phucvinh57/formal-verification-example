@@ -33,7 +33,7 @@ Then open http://127.0.0.1:5173.
 | `make check` | Compiles, vets and type-checks everything |
 | `make reset` | Restores the demo data. Stop the backend first |
 | `make swagger` | Regenerates the API docs in `backend/docs` from the handler comments |
-| `make migration name=add_something` | Creates a new migration in `backend/internal/store/migrations` |
+| `make migration name=add_something` | Creates a new migration in `backend/internal/infrastructure/postgres/migrations` |
 | `make migrate-up`, `make migrate-status`, `make migrate-down` | Applies pending migrations, shows their state, or rolls back the latest one. The backend also applies pending ones at start |
 
 `GOFLAGS` is passed to Go, for example `make backend GOFLAGS=-race`.
@@ -112,13 +112,19 @@ pending ──> paid ──> shipped ──> delivered
 ```
 backend/
   cmd/server          start-up and shutdown
-  internal/api        HTTP handlers
-  internal/service    business rules
-  internal/store      SQL, schema and demo data
-  internal/worker     expires unpaid orders
-  internal/payment    fake card provider and its client
-  internal/cache      in-memory product cache
-  internal/events     live order updates
+  internal/domain     business rules and repository interfaces, one package per context:
+                      catalog, cart, coupon, order, payment, customer, and the shared kernel
+  internal/application
+                      use cases, transaction boundaries and reports
+  internal/infrastructure
+    postgres            repositories, schema and demo data
+    cardprovider        fake card provider and its client
+    cache               in-memory product cache
+    events              live order updates
+    config              environment settings
+  internal/interfaces
+    httpapi             HTTP handlers
+    worker              expires unpaid orders
 frontend/src
   pages, components, state
 ```

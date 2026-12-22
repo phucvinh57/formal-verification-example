@@ -3,7 +3,7 @@ TEST_DATABASE_URL ?= postgres://shop:shop@127.0.0.1:5433/shop_test?sslmode=disab
 export DATABASE_URL
 export TEST_DATABASE_URL
 
-GOOSE = go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -dir internal/store/migrations
+GOOSE = go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -dir internal/infrastructure/postgres/migrations
 
 .PHONY: db backend frontend test reset check swagger migration migrate-up migrate-down migrate-status
 

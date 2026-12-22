@@ -11,14 +11,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/phucvinh57/formal-verification-example/backend/internal/api"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/cache"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/config"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/events"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/payment"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/service"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/store"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/worker"
+	"github.com/phucvinh57/formal-verification-example/backend/internal/application"
+	"github.com/phucvinh57/formal-verification-example/backend/internal/infrastructure/cache"
+	"github.com/phucvinh57/formal-verification-example/backend/internal/infrastructure/cardprovider"
+	"github.com/phucvinh57/formal-verification-example/backend/internal/infrastructure/config"
+	"github.com/phucvinh57/formal-verification-example/backend/internal/infrastructure/events"
+	"github.com/phucvinh57/formal-verification-example/backend/internal/infrastructure/postgres"
+	"github.com/phucvinh57/formal-verification-example/backend/internal/interfaces/httpapi"
+	"github.com/phucvinh57/formal-verification-example/backend/internal/interfaces/worker"
 )
 
 // @title						Corner Shop API
@@ -40,18 +40,18 @@ func run(reset bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := store.Connect(ctx, cfg.DatabaseURL)
+	pool, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
 	if reset {
-		if err := store.Reset(ctx, pool); err != nil {
+		if err := postgres.Reset(ctx, pool); err != nil {
 			return err
 		}
 	}
-	if err := store.Migrate(ctx, pool); err != nil {
+	if err := postgres.Migrate(ctx, pool); err != nil {
 		return err
 	}
 	if reset {
@@ -59,21 +59,28 @@ func run(reset bool) error {
 		return nil
 	}
 
-	provider := payment.NewProvider(payment.Settings{
+	provider := cardprovider.NewProvider(cardprovider.Settings{
 		DelayMs: cfg.PaymentDelay.Milliseconds(), FailureRate: cfg.PaymentFailureRate,
 	})
 	hub := events.NewHub()
-	svc := service.New(pool, cache.NewProducts(cfg.ProductCacheTTL), hub,
-		payment.NewClient(provider, cfg.PaymentTimeout), cfg.OrderTTL)
+	db := postgres.NewStore(pool)
+	svc := application.NewServices(application.Dependencies{
+		Store:    db,
+		Reports:  db.Reports(),
+		Cache:    cache.NewProducts(cfg.ProductCacheTTL),
+		Events:   hub,
+		Gateway:  cardprovider.NewClient(provider, cfg.PaymentTimeout),
+		OrderTTL: cfg.OrderTTL,
+	})
 
 	var jobs sync.WaitGroup
-	jobs.Go(func() { worker.RunExpiry(ctx, svc, cfg.ExpiryInterval) })
+	jobs.Go(func() { worker.RunExpiry(ctx, svc.Orders, cfg.ExpiryInterval) })
 	defer jobs.Wait()
 	defer stop()
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           api.New(pool, svc, hub, provider),
+		Handler:           httpapi.New(svc, hub, provider),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	failed := make(chan error, 1)
