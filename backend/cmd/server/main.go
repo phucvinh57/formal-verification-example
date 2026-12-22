@@ -5,12 +5,14 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os/signal"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/labstack/echo/v5"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/application"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/infrastructure/cache"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/infrastructure/cardprovider"
@@ -22,7 +24,7 @@ import (
 )
 
 // @title						Corner Shop API
-// @version					1.0
+// @version						1.0
 // @BasePath					/api
 // @securityDefinitions.apikey	UserID
 // @in							header
@@ -60,7 +62,8 @@ func run(reset bool) error {
 	}
 
 	provider := cardprovider.NewProvider(cardprovider.Settings{
-		DelayMs: cfg.PaymentDelay.Milliseconds(), FailureRate: cfg.PaymentFailureRate,
+		DelayMs:     cfg.PaymentDelay.Milliseconds(),
+		FailureRate: cfg.PaymentFailureRate,
 	})
 	hub := events.NewHub()
 	db := postgres.NewStore(pool)
@@ -78,30 +81,27 @@ func run(reset bool) error {
 	defer jobs.Wait()
 	defer stop()
 
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           httpapi.New(svc, hub, provider),
-		ReadHeaderTimeout: 5 * time.Second,
+	var srv *http.Server
+	server := echo.StartConfig{
+		Address:          cfg.Addr,
+		HideBanner:       true,
+		HidePort:         true,
+		ListenerAddrFunc: func(addr net.Addr) { log.Printf("listening on http://%s", addr) },
+		BeforeServeFunc: func(s *http.Server) error {
+			srv = s
+			s.ReadHeaderTimeout = 5 * time.Second
+			s.ReadTimeout = 0 // Echo's default of 30s would cut off event streams.
+			s.RegisterOnShutdown(func() { log.Print("shutting down") })
+			return nil
+		},
+		GracefulTimeout: 5 * time.Second,
+		OnShutdownError: func(err error) {
+			// Event streams stay open until their browsers leave.
+			if !errors.Is(err, context.DeadlineExceeded) {
+				log.Printf("shut down: %v", err)
+			}
+			_ = srv.Close()
+		},
 	}
-	failed := make(chan error, 1)
-	go func() { failed <- srv.ListenAndServe() }()
-	log.Printf("listening on http://%s", cfg.Addr)
-
-	select {
-	case err := <-failed:
-		return err
-	case <-ctx.Done():
-	}
-
-	log.Print("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		// Event streams stay open until their browsers leave.
-		if errors.Is(err, context.DeadlineExceeded) {
-			return srv.Close()
-		}
-		return err
-	}
-	return nil
+	return server.Start(ctx, httpapi.New(svc, hub, provider))
 }

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/labstack/echo/v5"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/catalog"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/customer"
 )
 
 // listUsers godoc
@@ -17,8 +17,12 @@ import (
 //	@Success	200	{array}	customer.User
 //	@Failure	500	{object}	errorResponse
 //	@Router		/users [get]
-func (a *API) listUsers(r *http.Request) (any, error) {
-	return a.svc.Accounts.Users(r.Context())
+func (a *API) listUsers(c *echo.Context) error {
+	users, err := a.svc.Accounts.Users(c.Request().Context())
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, users)
 }
 
 // listProducts godoc
@@ -31,11 +35,14 @@ func (a *API) listUsers(r *http.Request) (any, error) {
 //	@Success	200	{array}	catalog.Product
 //	@Failure	500	{object}	errorResponse
 //	@Router		/products [get]
-func (a *API) listProducts(r *http.Request) (any, error) {
-	q := r.URL.Query()
-	return a.svc.Catalog.Products(r.Context(), catalog.Filter{
-		Search: q.Get("q"), Category: q.Get("category"),
+func (a *API) listProducts(c *echo.Context) error {
+	products, err := a.svc.Catalog.Products(c.Request().Context(), catalog.Filter{
+		Search: c.QueryParam("q"), Category: c.QueryParam("category"),
 	})
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, products)
 }
 
 // getProduct godoc
@@ -49,12 +56,16 @@ func (a *API) listProducts(r *http.Request) (any, error) {
 //	@Failure	404	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/products/{id} [get]
-func (a *API) getProduct(r *http.Request) (any, error) {
-	id, err := pathID(r)
+func (a *API) getProduct(c *echo.Context) error {
+	id, err := pathID(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return a.svc.Catalog.Product(r.Context(), id)
+	product, err := a.svc.Catalog.Product(c.Request().Context(), id)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, product)
 }
 
 // me godoc
@@ -67,7 +78,9 @@ func (a *API) getProduct(r *http.Request) (any, error) {
 //	@Failure	401	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/me [get]
-func (a *API) me(_ *http.Request, u customer.User) (any, error) { return u, nil }
+func (a *API) me(c *echo.Context) error {
+	return c.JSON(http.StatusOK, currentUser(c))
+}
 
 type topUpInput struct {
 	AmountCents int64 `json:"amountCents"`
@@ -86,12 +99,16 @@ type topUpInput struct {
 //	@Failure	401	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/wallet/topup [post]
-func (a *API) topUp(r *http.Request, u customer.User) (any, error) {
+func (a *API) topUp(c *echo.Context) error {
 	var in topUpInput
-	if err := decode(r, &in); err != nil {
-		return nil, err
+	if err := decode(c, &in); err != nil {
+		return err
 	}
-	return a.svc.Accounts.TopUp(r.Context(), u.ID, in.AmountCents)
+	user, err := a.svc.Accounts.TopUp(c.Request().Context(), currentUser(c).ID, in.AmountCents)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, user)
 }
 
 // getCart godoc
@@ -104,8 +121,12 @@ func (a *API) topUp(r *http.Request, u customer.User) (any, error) {
 //	@Failure	401	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/cart [get]
-func (a *API) getCart(r *http.Request, u customer.User) (any, error) {
-	return a.svc.Cart.Cart(r.Context(), u.ID)
+func (a *API) getCart(c *echo.Context) error {
+	cart, err := a.svc.Cart.Cart(c.Request().Context(), currentUser(c).ID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, cart)
 }
 
 type addToCartInput struct {
@@ -128,12 +149,16 @@ type addToCartInput struct {
 //	@Failure	409	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/cart/items [post]
-func (a *API) addToCart(r *http.Request, u customer.User) (any, error) {
+func (a *API) addToCart(c *echo.Context) error {
 	var in addToCartInput
-	if err := decode(r, &in); err != nil {
-		return nil, err
+	if err := decode(c, &in); err != nil {
+		return err
 	}
-	return a.svc.Cart.Add(r.Context(), u.ID, in.ProductID, in.Quantity)
+	cart, err := a.svc.Cart.Add(c.Request().Context(), currentUser(c).ID, in.ProductID, in.Quantity)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, cart)
 }
 
 type quantityInput struct {
@@ -156,16 +181,20 @@ type quantityInput struct {
 //	@Failure	409	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/cart/items/{id} [patch]
-func (a *API) setCartQuantity(r *http.Request, u customer.User) (any, error) {
-	id, err := pathID(r)
+func (a *API) setCartQuantity(c *echo.Context) error {
+	id, err := pathID(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var in quantityInput
-	if err := decode(r, &in); err != nil {
-		return nil, err
+	if err := decode(c, &in); err != nil {
+		return err
 	}
-	return a.svc.Cart.SetQuantity(r.Context(), u.ID, id, in.Quantity)
+	cart, err := a.svc.Cart.SetQuantity(c.Request().Context(), currentUser(c).ID, id, in.Quantity)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, cart)
 }
 
 // removeFromCart godoc
@@ -181,12 +210,16 @@ func (a *API) setCartQuantity(r *http.Request, u customer.User) (any, error) {
 //	@Failure	404	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/cart/items/{id} [delete]
-func (a *API) removeFromCart(r *http.Request, u customer.User) (any, error) {
-	id, err := pathID(r)
+func (a *API) removeFromCart(c *echo.Context) error {
+	id, err := pathID(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return a.svc.Cart.SetQuantity(r.Context(), u.ID, id, 0)
+	cart, err := a.svc.Cart.SetQuantity(c.Request().Context(), currentUser(c).ID, id, 0)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, cart)
 }
 
 type checkoutInput struct {
@@ -207,12 +240,16 @@ type checkoutInput struct {
 //	@Failure	409	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/checkout/quote [post]
-func (a *API) quote(r *http.Request, u customer.User) (any, error) {
+func (a *API) quote(c *echo.Context) error {
 	var in checkoutInput
-	if err := decode(r, &in); err != nil {
-		return nil, err
+	if err := decode(c, &in); err != nil {
+		return err
 	}
-	return a.svc.Checkout.Quote(r.Context(), u.ID, in.Coupon)
+	quote, err := a.svc.Checkout.Quote(c.Request().Context(), currentUser(c).ID, in.Coupon)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, quote)
 }
 
 // checkout godoc
@@ -230,12 +267,16 @@ func (a *API) quote(r *http.Request, u customer.User) (any, error) {
 //	@Failure	409	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/checkout [post]
-func (a *API) checkout(r *http.Request, u customer.User) (any, error) {
+func (a *API) checkout(c *echo.Context) error {
 	var in checkoutInput
-	if err := decode(r, &in); err != nil {
-		return nil, err
+	if err := decode(c, &in); err != nil {
+		return err
 	}
-	return a.svc.Checkout.Checkout(r.Context(), u.ID, in.Coupon, r.Header.Get("Idempotency-Key"))
+	order, err := a.svc.Checkout.Checkout(c.Request().Context(), currentUser(c).ID, in.Coupon, c.Request().Header.Get("Idempotency-Key"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, order)
 }
 
 // listOrders godoc
@@ -248,8 +289,12 @@ func (a *API) checkout(r *http.Request, u customer.User) (any, error) {
 //	@Failure	401	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/orders [get]
-func (a *API) listOrders(r *http.Request, u customer.User) (any, error) {
-	return a.svc.Orders.Orders(r.Context(), u.ID)
+func (a *API) listOrders(c *echo.Context) error {
+	orders, err := a.svc.Orders.Orders(c.Request().Context(), currentUser(c).ID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, orders)
 }
 
 // getOrder godoc
@@ -265,12 +310,16 @@ func (a *API) listOrders(r *http.Request, u customer.User) (any, error) {
 //	@Failure	404	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/orders/{id} [get]
-func (a *API) getOrder(r *http.Request, u customer.User) (any, error) {
-	id, err := pathID(r)
+func (a *API) getOrder(c *echo.Context) error {
+	id, err := pathID(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return a.svc.Orders.Order(r.Context(), u.ID, id)
+	order, err := a.svc.Orders.Order(c.Request().Context(), currentUser(c).ID, id)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, order)
 }
 
 type payInput struct {
@@ -294,16 +343,20 @@ type payInput struct {
 //	@Failure	409	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/orders/{id}/pay [post]
-func (a *API) pay(r *http.Request, u customer.User) (any, error) {
-	id, err := pathID(r)
+func (a *API) pay(c *echo.Context) error {
+	id, err := pathID(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var in payInput
-	if err := decode(r, &in); err != nil {
-		return nil, err
+	if err := decode(c, &in); err != nil {
+		return err
 	}
-	return a.svc.Payments.Pay(r.Context(), u.ID, id, in.Method)
+	order, err := a.svc.Payments.Pay(c.Request().Context(), currentUser(c).ID, id, in.Method)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, order)
 }
 
 // cancel godoc
@@ -320,12 +373,16 @@ func (a *API) pay(r *http.Request, u customer.User) (any, error) {
 //	@Failure	409	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/orders/{id}/cancel [post]
-func (a *API) cancel(r *http.Request, u customer.User) (any, error) {
-	id, err := pathID(r)
+func (a *API) cancel(c *echo.Context) error {
+	id, err := pathID(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return a.svc.Orders.Cancel(r.Context(), u.ID, id)
+	order, err := a.svc.Orders.Cancel(c.Request().Context(), currentUser(c).ID, id)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, order)
 }
 
 // orderEvents streams status changes of one order as server-sent events.
@@ -342,45 +399,40 @@ func (a *API) cancel(r *http.Request, u customer.User) (any, error) {
 //	@Failure	404	{object}	errorResponse
 //	@Failure	500	{object}	errorResponse
 //	@Router		/orders/{id}/events [get]
-func (a *API) orderEvents(w http.ResponseWriter, r *http.Request) {
-	id, err := pathID(r)
+func (a *API) orderEvents(c *echo.Context) error {
+	id, err := pathID(c)
 	if err != nil {
-		writeError(w, r, err)
-		return
+		return err
 	}
-	u, err := a.currentUser(r)
-	if err != nil {
-		writeError(w, r, err)
-		return
-	}
-	if _, err := a.svc.Orders.Order(r.Context(), u.ID, id); err != nil {
-		writeError(w, r, err)
-		return
+	ctx := c.Request().Context()
+	if _, err := a.svc.Orders.Order(ctx, currentUser(c).ID, id); err != nil {
+		return err
 	}
 
 	ch := a.hub.Subscribe(id)
 	defer a.hub.Unsubscribe(id, ch)
 
+	w := c.Response()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	rc := http.NewResponseController(w)
 	if err := rc.Flush(); err != nil {
-		return
+		return err
 	}
 	for {
 		select {
-		case <-r.Context().Done():
-			return
+		case <-ctx.Done():
+			return nil
 		case ev := <-ch:
 			data, err := json.Marshal(ev)
 			if err != nil {
-				return
+				return err
 			}
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
-				return
+				return err
 			}
 			if err := rc.Flush(); err != nil {
-				return
+				return err
 			}
 		}
 	}

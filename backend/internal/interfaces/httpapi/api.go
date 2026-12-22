@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 
+	"github.com/labstack/echo/v5"
 	_ "github.com/phucvinh57/formal-verification-example/backend/docs" // registers the OpenAPI spec
 	"github.com/phucvinh57/formal-verification-example/backend/internal/application"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/customer"
@@ -24,73 +26,79 @@ type API struct {
 	provider *cardprovider.Provider
 }
 
-func New(svc application.Services, hub *events.Hub, provider *cardprovider.Provider) http.Handler {
+// New returns the Echo server with every route registered.
+func New(svc application.Services, hub *events.Hub, provider *cardprovider.Provider) *echo.Echo {
 	a := &API{svc: svc, hub: hub, provider: provider}
-	mux := http.NewServeMux()
+	e := echo.NewWithConfig(echo.Config{
+		Logger:           slog.Default(),
+		HTTPErrorHandler: handleError,
+		// Otherwise unknown routes run the group middleware and answer 401 instead of 404.
+		NoGroupAutoRegister404Routes: true,
+	})
 
-	mux.HandleFunc("GET /api/users", handle(a.listUsers))
-	mux.HandleFunc("GET /api/products", handle(a.listProducts))
-	mux.HandleFunc("GET /api/products/{id}", handle(a.getProduct))
+	e.GET("/swagger/*", echo.WrapHandler(httpSwagger.WrapHandler))
 
-	mux.HandleFunc("GET /api/me", handle(a.user(a.me)))
-	mux.HandleFunc("POST /api/wallet/topup", handle(a.user(a.topUp)))
-	mux.HandleFunc("GET /api/cart", handle(a.user(a.getCart)))
-	mux.HandleFunc("POST /api/cart/items", handle(a.user(a.addToCart)))
-	mux.HandleFunc("PATCH /api/cart/items/{id}", handle(a.user(a.setCartQuantity)))
-	mux.HandleFunc("DELETE /api/cart/items/{id}", handle(a.user(a.removeFromCart)))
-	mux.HandleFunc("POST /api/checkout/quote", handle(a.user(a.quote)))
-	mux.HandleFunc("POST /api/checkout", handle(a.user(a.checkout)))
-	mux.HandleFunc("GET /api/orders", handle(a.user(a.listOrders)))
-	mux.HandleFunc("GET /api/orders/{id}", handle(a.user(a.getOrder)))
-	mux.HandleFunc("POST /api/orders/{id}/pay", handle(a.user(a.pay)))
-	mux.HandleFunc("POST /api/orders/{id}/cancel", handle(a.user(a.cancel)))
-	mux.HandleFunc("GET /api/orders/{id}/events", a.orderEvents)
+	public := e.Group("/api")
+	public.GET("/users", a.listUsers)
+	public.GET("/products", a.listProducts)
+	public.GET("/products/:id", a.getProduct)
 
-	mux.HandleFunc("GET /api/admin/products", handle(a.admin(a.adminListProducts)))
-	mux.HandleFunc("POST /api/admin/products", handle(a.admin(a.createProduct)))
-	mux.HandleFunc("PATCH /api/admin/products/{id}", handle(a.admin(a.updateProduct)))
-	mux.HandleFunc("POST /api/admin/products/{id}/restock", handle(a.admin(a.restock)))
-	mux.HandleFunc("GET /api/admin/products/{id}/movements", handle(a.admin(a.listMovements)))
-	mux.HandleFunc("GET /api/admin/orders", handle(a.admin(a.adminListOrders)))
-	mux.HandleFunc("POST /api/admin/orders/{id}/status", handle(a.admin(a.setStatus)))
-	mux.HandleFunc("POST /api/admin/orders/{id}/refund", handle(a.admin(a.refund)))
-	mux.HandleFunc("GET /api/admin/dashboard", handle(a.admin(a.dashboard)))
-	mux.HandleFunc("GET /api/admin/provider", handle(a.admin(a.getProvider)))
-	mux.HandleFunc("PUT /api/admin/provider", handle(a.admin(a.configureProvider)))
-	mux.Handle("GET /swagger/", httpSwagger.WrapHandler)
-	return mux
+	user := e.Group("/api", a.requireUser)
+	user.GET("/me", a.me)
+	user.POST("/wallet/topup", a.topUp)
+	user.GET("/cart", a.getCart)
+	user.POST("/cart/items", a.addToCart)
+	user.PATCH("/cart/items/:id", a.setCartQuantity)
+	user.DELETE("/cart/items/:id", a.removeFromCart)
+	user.POST("/checkout/quote", a.quote)
+	user.POST("/checkout", a.checkout)
+	user.GET("/orders", a.listOrders)
+	user.GET("/orders/:id", a.getOrder)
+	user.POST("/orders/:id/pay", a.pay)
+	user.POST("/orders/:id/cancel", a.cancel)
+	user.GET("/orders/:id/events", a.orderEvents)
+
+	admin := e.Group("/api/admin", a.requireUser, requireAdmin)
+	admin.GET("/products", a.adminListProducts)
+	admin.POST("/products", a.createProduct)
+	admin.PATCH("/products/:id", a.updateProduct)
+	admin.POST("/products/:id/restock", a.restock)
+	admin.GET("/products/:id/movements", a.listMovements)
+	admin.GET("/orders", a.adminListOrders)
+	admin.POST("/orders/:id/status", a.setStatus)
+	admin.POST("/orders/:id/refund", a.refund)
+	admin.GET("/dashboard", a.dashboard)
+	admin.GET("/provider", a.getProvider)
+	admin.PUT("/provider", a.configureProvider)
+	return e
 }
 
-type handlerFunc func(r *http.Request) (any, error)
-type userHandlerFunc func(r *http.Request, u customer.User) (any, error)
-
-type httpError struct {
-	status  int
-	message string
+type errorResponse struct {
+	Error string `json:"error"`
 }
 
-func (e *httpError) Error() string { return e.message }
+func badRequest(message string) error {
+	return echo.NewHTTPError(http.StatusBadRequest, message)
+}
 
-func badRequest(message string) error { return &httpError{http.StatusBadRequest, message} }
-
-func handle(fn handlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := fn(r)
-		if err != nil {
-			writeError(w, r, err)
-			return
+// handleError turns any error returned by a handler or middleware into a JSON response.
+func handleError(c *echo.Context, err error) {
+	r := c.Request()
+	if res, _ := echo.UnwrapResponse(c.Response()); res != nil && res.Committed {
+		// Too late to send an error. Clients that left are not worth logging.
+		if r.Context().Err() == nil {
+			log.Printf("%s %s: write response: %v", r.Method, r.URL.Path, err)
 		}
-		writeJSON(w, http.StatusOK, body)
+		return
 	}
-}
 
-func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	status, message := http.StatusInternalServerError, "Something went wrong."
-	var he *httpError
+	var he *echo.HTTPError
 	var se *shared.Error
+	var coder echo.HTTPStatusCoder
 	switch {
 	case errors.As(err, &he):
-		status, message = he.status, he.message
+		status, message = he.Code, he.Message
 	case errors.As(err, &se):
 		message = se.Message
 		switch se.Kind {
@@ -103,74 +111,73 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 	case errors.Is(err, shared.ErrNotFound):
 		status, message = http.StatusNotFound, "Not found."
+	case errors.As(err, &coder): // Echo's own errors, such as an unknown route
+		status = coder.StatusCode()
+		message = http.StatusText(status)
 	case errors.Is(err, context.Canceled) && r.Context().Err() != nil:
 		return
 	default:
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 	}
-	writeJSON(w, status, errorResponse{Error: message})
-}
-
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
+	if err := c.JSON(status, errorResponse{Error: message}); err != nil {
 		log.Printf("write response: %v", err)
 	}
 }
 
-func decode(r *http.Request, into any) error {
-	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(into); err != nil {
+// decode reads the JSON body whatever its Content-Type, unlike c.Bind.
+func decode(c *echo.Context, into any) error {
+	body := http.MaxBytesReader(c.Response(), c.Request().Body, 1<<20)
+	if err := json.NewDecoder(body).Decode(into); err != nil {
 		return badRequest("The request body isn't valid.")
 	}
 	return nil
 }
 
-func pathID(r *http.Request) (int64, error) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+func pathID(c *echo.Context) (int64, error) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return 0, badRequest("The ID isn't valid.")
 	}
 	return id, nil
 }
 
-// currentUser trusts the X-User-ID header: the demo has a user switcher
+const userKey = "user"
+
+// requireUser trusts the X-User-ID header: the demo has a user switcher
 // instead of a login. EventSource can't set headers, so ?user= works too.
-func (a *API) currentUser(r *http.Request) (customer.User, error) {
-	raw := r.Header.Get("X-User-ID")
-	if raw == "" {
-		raw = r.URL.Query().Get("user")
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil {
-		return customer.User{}, &httpError{http.StatusUnauthorized, "Choose a user first."}
-	}
-	u, err := a.svc.Accounts.User(r.Context(), id)
-	if errors.Is(err, shared.ErrNotFound) {
-		return u, &httpError{http.StatusUnauthorized, "That user doesn't exist."}
-	}
-	return u, err
-}
-
-func (a *API) user(fn userHandlerFunc) handlerFunc {
-	return func(r *http.Request) (any, error) {
-		u, err := a.currentUser(r)
+func (a *API) requireUser(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		raw := c.Request().Header.Get("X-User-ID")
+		if raw == "" {
+			raw = c.QueryParam("user")
+		}
+		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
-			return nil, err
+			return echo.NewHTTPError(http.StatusUnauthorized, "Choose a user first.")
 		}
-		return fn(r, u)
+		u, err := a.svc.Accounts.User(c.Request().Context(), id)
+		if errors.Is(err, shared.ErrNotFound) {
+			return echo.NewHTTPError(http.StatusUnauthorized, "That user doesn't exist.")
+		}
+		if err != nil {
+			return err
+		}
+		c.Set(userKey, u)
+		return next(c)
 	}
 }
 
-func (a *API) admin(fn handlerFunc) handlerFunc {
-	return a.user(func(r *http.Request, u customer.User) (any, error) {
-		if !u.IsAdmin() {
-			return nil, &httpError{http.StatusForbidden, "Admins only."}
+// requireAdmin must run after requireUser.
+func requireAdmin(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if !currentUser(c).IsAdmin() {
+			return echo.NewHTTPError(http.StatusForbidden, "Admins only.")
 		}
-		return fn(r)
-	})
+		return next(c)
+	}
+}
+
+// currentUser returns the user stored by requireUser.
+func currentUser(c *echo.Context) customer.User {
+	return c.Get(userKey).(customer.User)
 }

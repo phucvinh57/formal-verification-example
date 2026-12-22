@@ -30,7 +30,7 @@ A single test: `cd backend && TEST_DATABASE_URL=postgres://shop:shop@127.0.0.1:5
 - `backend/internal/domain`: business rules and repository interfaces, one package per context
 - `backend/internal/application`: use cases, transaction boundaries (`Store.InTx`), reports
 - `backend/internal/infrastructure`: postgres, fake card provider, product cache, events, config
-- `backend/internal/interfaces`: HTTP handlers and the order-expiry worker
+- `backend/internal/interfaces`: HTTP handlers ([Echo](https://echo.labstack.com) v5) and the order-expiry worker
 - `src`: React frontend
 
 `Store.Repositories()` commits each call on its own; only `Store.InTx` groups calls into one transaction.
