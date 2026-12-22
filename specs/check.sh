@@ -3,7 +3,7 @@
 # simulates each invariant on its own. VIOLATED lines are findings about the shop, not errors here.
 #   JOBS, SAMPLES, STEPS and BACKEND (typescript or rust) can be set in the environment.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit
 export SAMPLES=${SAMPLES:-1500} STEPS=${STEPS:-60} BACKEND=${BACKEND:-typescript}
 JOBS=${JOBS:-$(( ($(nproc) * 2 + 2) / 3 ))}
 export QUINT="$PWD/../node_modules/.bin/quint"

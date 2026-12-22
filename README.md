@@ -13,16 +13,8 @@ You need Go 1.27+, Node.js 20.19+, Bun and Docker.
 
 ```bash
 make db
-```
-
-```bash
 make backend
-```
-
-In a second terminal:
-
-```bash
-make frontend
+make frontend   # in a second terminal
 ```
 
 Then open http://127.0.0.1:5173.
@@ -83,12 +75,18 @@ Use these rules to decide whether something is a mistake.
 
 **Orders**
 
-```
-pending ──> paid ──> shipped ──> delivered
-   │          │          │           │
-   │          ├──────────┴───────────┴──> refunded
-   ├──────────┴──> cancelled
-   └──> expired
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> paid
+    pending --> cancelled
+    pending --> expired
+    paid --> shipped
+    paid --> cancelled
+    paid --> refunded
+    shipped --> delivered
+    shipped --> refunded
+    delivered --> refunded
 ```
 
 - Only the moves in the diagram are allowed. An admin may also mark a paid order delivered directly.
@@ -109,25 +107,19 @@ pending ──> paid ──> shipped ──> delivered
 
 ## Layout
 
+```mermaid
+flowchart LR
+    ui[src<br/>React frontend] -->|HTTP, server-sent events| api
+    subgraph backend/internal
+        api[interfaces<br/>HTTP handlers, expiry worker] --> app[application<br/>use cases, transactions, reports]
+        app --> domain[domain<br/>business rules, repository interfaces]
+        infra[infrastructure<br/>postgres, card provider, cache, events] --> domain
+        infra -->|implements interfaces| app
+    end
+    infra --> db[(PostgreSQL)]
 ```
-backend/
-  cmd/server          start-up and shutdown
-  internal/domain     business rules and repository interfaces, one package per context:
-                      catalog, cart, coupon, order, payment, customer, and the shared kernel
-  internal/application
-                      use cases, transaction boundaries and reports
-  internal/infrastructure
-    postgres            repositories, schema and demo data
-    cardprovider        fake card provider and its client
-    cache               in-memory product cache
-    events              live order updates
-    config              environment settings
-  internal/interfaces
-    httpapi             HTTP handlers
-    worker              expires unpaid orders
-src                   React frontend
-  pages, components, state
-```
+
+`backend/cmd/server` handles start-up and shutdown.
 
 ## Settings
 
@@ -149,27 +141,4 @@ record of charges too. That record is kept in memory and is lost when the backen
 
 ## API
 
-Swagger UI is at http://127.0.0.1:8080/swagger/index.html while the backend runs.
-
-| Method and path | Body |
-|---|---|
-| `GET /api/users`, `/api/me` | |
-| `GET /api/products?q=&category=`, `/api/products/{id}` | |
-| `POST /api/wallet/topup` | `amountCents` |
-| `GET /api/cart` | |
-| `POST /api/cart/items` | `productId`, `quantity` |
-| `PATCH` or `DELETE /api/cart/items/{productId}` | `quantity` (PATCH) |
-| `POST /api/checkout/quote`, `/api/checkout` | `coupon` |
-| `GET /api/orders`, `/api/orders/{id}` | |
-| `GET /api/orders/{id}/events?user=` | server-sent events |
-| `POST /api/orders/{id}/pay` | `method`: `wallet` or `card` |
-| `POST /api/orders/{id}/cancel` | |
-| `GET`, `POST /api/admin/products` | product fields, plus opening `stock` |
-| `PATCH /api/admin/products/{id}` | product fields |
-| `POST /api/admin/products/{id}/restock` | `quantity`, `note` |
-| `GET /api/admin/products/{id}/movements` | |
-| `GET /api/admin/orders` | |
-| `POST /api/admin/orders/{id}/status` | `status`: `shipped` or `delivered` |
-| `POST /api/admin/orders/{id}/refund` | `amountCents` |
-| `GET /api/admin/dashboard` | |
-| `GET`, `PUT /api/admin/provider` | `delayMs`, `failureRate` |
+Every endpoint is documented in Swagger UI at http://127.0.0.1:8080/swagger/index.html while the backend runs.

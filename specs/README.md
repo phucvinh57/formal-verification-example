@@ -24,6 +24,29 @@ bunx quint test shop_test.qnt --main shop_test --backend typescript --match bugC
 
 `--backend typescript` avoids downloading the Rust evaluator.
 
+## Workflow
+
+```mermaid
+flowchart TD
+    code[Go and React code] -->|1. model what it does| model[Model .qnt]
+    rules[Rules in the project README] -->|2. write as invariants| inv[Invariants]
+    model --> check[3. check.sh]
+    inv --> check
+    check -->|unbroken| done[No violation found]
+    check -->|VIOLATED| confirm{4. Can the real code do it?}
+    confirm -->|no, the model is wrong| model
+    confirm -->|yes, a bug| fix[5. Fix the model, then the code]
+    fix --> check
+```
+
+1. **Model** what the code does, not what it should do: one action per step that other requests can interleave with.
+2. **Write invariants** from the README rules only. Deriving them from the code just confirms its bugs.
+3. **Check** random interleavings. Rare ones get a directed `bug…Test`.
+4. **Confirm** the counterexample in the real code, ideally with a failing Go test.
+5. **Fix** the model until the invariant holds, make its `bug…Test` expect the rule to hold, then change the code to match.
+
+Quint never reads the Go or React code, so review steps 1 and 2 by hand, and update the model whenever the code changes.
+
 ## What models what
 
 | Spec | Source |
@@ -36,8 +59,6 @@ bunx quint test shop_test.qnt --main shop_test --backend typescript --match bugC
 | `dashboard.qnt` | Goroutines in `application/reports.go` |
 | `ui.qnt` | `src/state`, `src/pages`: one module per interaction pattern, named in its comments |
 | `shop_test.qnt`, `parts_test.qnt` | Everyday runs, and one `bug…Test` per known violation |
-
-When a bug is fixed, change the model first, then turn its `bug…Test` around so that it expects the rule to hold.
 
 ## Assumptions
 
