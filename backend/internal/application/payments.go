@@ -46,7 +46,18 @@ func (s *PaymentService) Pay(ctx context.Context, userID, orderID int64, method 
 	return s.repos.Orders.Get(ctx, orderID)
 }
 
-var errPaymentInProgress = shared.Conflict("A payment for this order is already in progress.")
+var (
+	errPaymentInProgress = seePaymentStatus("A payment for this order is already in progress.")
+	errPaymentSlow       = seePaymentStatus("The card provider is slow to answer. Your payment is still being processed, and this order will update when it is done.")
+	errChargeReturning   = seePaymentStatus("This order changed while you were paying. We are returning the money to your card.")
+	errNotCharged        = seePaymentStatus("This order changed while you were paying. Your card was not charged.")
+)
+
+// seePaymentStatus is a conflict whose message can get old while it is on its way.
+// The order's PaymentStatus tells how the payment is doing by now, so pages show that.
+func seePaymentStatus(message string) error {
+	return &shared.Error{Kind: shared.KindConflict, Code: "see_payment_status", Message: message}
+}
 
 func (s *PaymentService) payWithWallet(ctx context.Context, orderID int64) error {
 	var o order.Order
@@ -121,7 +132,7 @@ func (s *PaymentService) payWithCard(ctx context.Context, o order.Order) error {
 		// The card may still be charged, so this isn't a failure yet. The payment
 		// stays in processing, which keeps the customer from paying twice.
 		s.paymentChanged(ctx, s.repos, o.ID)
-		return shared.Conflict("The card provider is slow to answer. Your payment is still being processed, and this order will update when it is done.")
+		return errPaymentSlow
 	}
 	return s.finishCharge(ctx, o, id, ref, err)
 }
@@ -178,14 +189,14 @@ func (s *PaymentService) settle(ctx context.Context, o order.Order, paymentID in
 		if rerr := reverse(ctx, s.repos, s.gateway, p); rerr != nil {
 			log.Printf("%v; the worker will try again", rerr)
 			if err == nil {
-				return shared.Conflict("This order changed while you were paying. We are returning the money to your card.")
+				return errChargeReturning
 			}
 		}
 	}
 	if err != nil {
 		return err
 	}
-	return shared.Conflict("This order changed while you were paying. Your card was not charged.")
+	return errNotCharged
 }
 
 // reverse returns the whole charge of a reversing payment. It is safe to repeat: the

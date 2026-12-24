@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { StatusBadge } from "../components/StatusBadge";
 import { dateTime, message, money } from "../format";
 import { useLatest } from "../state/latest";
@@ -44,7 +44,6 @@ function OrderView({ id }: { id: number }) {
     try {
       const found = await api<Order>("GET", `/orders/${id}`);
       if (isLatest()) setOrder(found);
-      return found;
     } catch (err) {
       if (isLatest()) setError(message(err));
     }
@@ -70,12 +69,11 @@ function OrderView({ id }: { id: number }) {
     try {
       await api<Order>("POST", `/orders/${id}/${path}`, body);
     } catch (err) {
-      setError(message(err));
+      // The page shows the payment's own status instead, which is never out of date.
+      if (!(err instanceof ApiError && err.code === "see_payment_status")) setError(message(err));
     }
     // Also after an error: the order may have changed meanwhile, which is often the reason.
-    const found = await load();
-    // The page explains a payment under way by itself, and a slow one may have succeeded by now.
-    if (path === "pay" && (found?.status === "paid" || found?.paymentStatus === "processing")) setError("");
+    await load();
     setBusy(false);
     refreshUser().catch(console.error);
   }

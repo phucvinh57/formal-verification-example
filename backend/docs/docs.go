@@ -1881,6 +1881,10 @@ const docTemplate = `{
         "httpapi.errorResponse": {
             "type": "object",
             "properties": {
+                "code": {
+                    "description": "Code is set for problems that clients may want to recognise.",
+                    "type": "string"
+                },
                 "error": {
                     "type": "string"
                 }

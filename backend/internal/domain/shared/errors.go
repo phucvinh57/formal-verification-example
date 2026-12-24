@@ -24,6 +24,8 @@ const (
 type Error struct {
 	Kind    ErrorKind
 	Message string
+	// Code lets clients recognise a problem that they handle in a special way.
+	Code string
 }
 
 func (e *Error) Error() string { return e.Message }

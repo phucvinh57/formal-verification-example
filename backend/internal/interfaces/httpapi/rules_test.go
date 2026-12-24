@@ -863,3 +863,66 @@ func TestStrangeCheckoutInputIsExplained(t *testing.T) {
 	code, _ = s.checkoutWithKey(alice, "\xff")
 	equal(t, "key that isn't text", code, http.StatusBadRequest)
 }
+
+func TestReturnedChargeIsAnnounced(t *testing.T) {
+	s := newShop(t, time.Hour)
+	o := s.place(alice, mug, 1, "")
+	s.provider.Configure(cardprovider.Settings{DelayMs: 400})
+	paid := make(chan int)
+	go func() { paid <- s.call(alice, "POST", orderPath(o, "pay"), obj{"method": "card"}, nil) }()
+	time.Sleep(200 * time.Millisecond)
+	s.provider.Configure(cardprovider.Settings{FailureRate: 1}) // the charge went through, its reversal won't
+	s.act(alice, o, "cancel", nil)
+	equal(t, "payment", <-paid, http.StatusConflict)
+	s.provider.Configure(cardprovider.Settings{})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/api/orders/%d/events?user=%d", s.url, o.ID, alice), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Starts late enough for the browser to be subscribed.
+	var job sync.WaitGroup
+	defer job.Wait()
+	job.Go(func() { worker.RunExpiry(ctx, s.svc.Orders, 500*time.Millisecond) })
+	defer cancel()
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := bufio.NewScanner(res.Body)
+	for lines.Scan() {
+		if strings.HasPrefix(lines.Text(), "data:") {
+			cents, _ := s.kept(o.ID)
+			equal(t, "still held", cents, 0)
+			return
+		}
+	}
+	t.Errorf("no event for the returned charge: %v", lines.Err())
+}
+
+// Pages use the code to follow the payment instead of showing a message that gets old.
+func TestSlowPaymentHasACode(t *testing.T) {
+	s := newShop(t, time.Hour)
+	s.provider.Configure(cardprovider.Settings{DelayMs: 1300})
+	o := s.place(alice, mug, 1, "")
+	req, err := http.NewRequest("POST", s.url+"/api"+orderPath(o, "pay"), strings.NewReader(`{"method":"card"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-User-ID", fmt.Sprint(alice))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body struct{ Code string }
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "code", body.Code, "see_payment_status")
+	equal(t, "processing", s.count(`SELECT count(*) FROM payments WHERE status = 'processing'`), 1)
+	eventually(t, "paid", func() bool { return s.order(alice, o.ID).Status == order.StatusPaid })
+}

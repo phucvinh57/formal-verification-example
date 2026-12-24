@@ -167,6 +167,9 @@ definitions:
     type: object
   httpapi.errorResponse:
     properties:
+      code:
+        description: Code is set for problems that clients may want to recognise.
+        type: string
       error:
         type: string
     type: object
