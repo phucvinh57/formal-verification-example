@@ -4,19 +4,20 @@ import { message, money } from "../format";
 import { useCart } from "../state/cart";
 
 export function CartPage() {
-  const { cart, refreshCart, setQuantity } = useCart();
+  const { cart, refreshCart, addToCart, removeOne, removeItem } = useCart();
   const [error, setError] = useState("");
 
   useEffect(() => {
     refreshCart().catch((err) => setError(message(err)));
   }, [refreshCart]);
 
-  async function change(productId: number, quantity: number) {
+  async function run(change: Promise<void>) {
     try {
-      await setQuantity(productId, quantity);
+      await change;
       setError("");
     } catch (err) {
       setError(message(err));
+      refreshCart().catch(console.error); // it may have changed in another tab
     }
   }
 
@@ -53,7 +54,7 @@ export function CartPage() {
                         <button
                           className="ghost"
                           aria-label={`Remove one ${item.name}`}
-                          onClick={() => change(item.productId, item.quantity - 1)}
+                          onClick={() => run(removeOne(item.productId))}
                         >
                           −
                         </button>
@@ -61,7 +62,7 @@ export function CartPage() {
                         <button
                           className="ghost"
                           aria-label={`Add one ${item.name}`}
-                          onClick={() => change(item.productId, item.quantity + 1)}
+                          onClick={() => run(addToCart(item.productId, 1))}
                         >
                           +
                         </button>
@@ -69,7 +70,7 @@ export function CartPage() {
                     </td>
                     <td className="right">{money(item.priceCents * item.quantity)}</td>
                     <td className="right">
-                      <button className="link" onClick={() => change(item.productId, 0)}>
+                      <button className="link" onClick={() => run(removeItem(item.productId))}>
                         Remove
                       </button>
                     </td>

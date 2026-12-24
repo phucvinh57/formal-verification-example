@@ -2,15 +2,22 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { StatusBadge } from "../components/StatusBadge";
 import { dateTime, message, money, toCents } from "../format";
+import { useLatest } from "../state/latest";
+import { useUser } from "../state/user";
 import type { Order } from "../types";
 
 export function AdminOrders() {
+  const { refreshUser } = useUser();
   const [orders, setOrders] = useState<Order[]>([]);
   const [error, setError] = useState("");
 
+  const startLoad = useLatest();
+
   const load = useCallback(async () => {
-    setOrders(await api<Order[]>("GET", "/admin/orders"));
-  }, []);
+    const isLatest = startLoad();
+    const list = await api<Order[]>("GET", "/admin/orders");
+    if (isLatest()) setOrders(list);
+  }, [startLoad]);
 
   useEffect(() => {
     load().catch((err) => setError(message(err)));
@@ -20,10 +27,12 @@ export function AdminOrders() {
     try {
       await api("POST", `/admin/orders/${order.id}/${path}`, body);
       setError("");
-      await load();
     } catch (err) {
       setError(message(err));
     }
+    // Also after an error: the order may have changed meanwhile, which is often the reason.
+    await load().catch((err) => setError(message(err)));
+    refreshUser().catch(console.error); // it may have been the admin's own order
   }
 
   return (

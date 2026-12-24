@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { dateTime, message, money, toCents } from "../format";
+import { useLatest } from "../state/latest";
 import type { Product, StockMovement } from "../types";
 
 type Panel =
@@ -13,36 +14,73 @@ export function AdminProducts() {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [error, setError] = useState("");
 
+  const startLoad = useLatest();
+  const startOpen = useLatest();
+  const [saving, setSaving] = useState(false);
+
   const load = useCallback(async () => {
-    setProducts(await api<Product[]>("GET", "/admin/products"));
-  }, []);
+    const isLatest = startLoad();
+    const list = await api<Product[]>("GET", "/admin/products");
+    if (isLatest()) setProducts(list);
+    return list;
+  }, [startLoad]);
 
   useEffect(() => {
     load().catch((err) => setError(message(err)));
   }, [load]);
 
-  async function done() {
+  /** Keeps the panel, and what was typed in it, if it already shows this product. */
+  async function open(kind: "edit" | "stock", id: number) {
+    const isLatest = startOpen();
+    if (panel?.kind === kind && panel.product.id === id) return;
+    setPanel(null); // so that nothing is typed into the wrong form meanwhile
+    try {
+      // The list may be old, and the form has to start from the current values.
+      const product = (await load()).find((p) => p.id === id);
+      if (product && isLatest()) setPanel({ kind, product });
+    } catch (err) {
+      if (isLatest()) setError(message(err));
+    }
+  }
+
+  function create() {
+    startOpen();
+    setPanel((current) => (current?.kind === "create" ? current : { kind: "create" }));
+  }
+
+  function close() {
+    startOpen();
     setPanel(null);
-    await load();
+  }
+
+  /** Runs when the panel on screen has saved. By then another one may have been opened. */
+  async function done() {
+    await load().catch((err) => setError(message(err)));
+    setPanel((current) => (current === panel ? null : current));
   }
 
   return (
     <>
       <div className="row">
         <h1>Inventory</h1>
-        <button onClick={() => setPanel({ kind: "create" })}>New product</button>
+        <button disabled={saving} onClick={create}>New product</button>
       </div>
       {error && <p className="notice error">{error}</p>}
-      {panel?.kind === "create" && <ProductForm onDone={done} onCancel={() => setPanel(null)} />}
+      {panel?.kind === "create" && <ProductForm onDone={done} onCancel={close} busy={saving} setBusy={setSaving} />}
       {panel?.kind === "edit" && (
-        <ProductForm product={panel.product} onDone={done} onCancel={() => setPanel(null)} />
+        <ProductForm
+          key={panel.product.id}
+          product={panel.product}
+          onDone={done}
+          onCancel={close} busy={saving} setBusy={setSaving}
+        />
       )}
       {panel?.kind === "stock" && (
         <StockPanel
           key={panel.product.id}
           product={panel.product}
           onDone={done}
-          onCancel={() => setPanel(null)}
+          onCancel={close} busy={saving} setBusy={setSaving}
         />
       )}
       <div className="card scroll">
@@ -69,10 +107,10 @@ export function AdminProducts() {
                 <td className="right">{p.reserved}</td>
                 <td className="right">{p.available}</td>
                 <td className="right nowrap">
-                  <button className="link" onClick={() => setPanel({ kind: "edit", product: p })}>
+                  <button className="link" disabled={saving} onClick={() => open("edit", p.id)}>
                     Edit
                   </button>{" "}
-                  <button className="link" onClick={() => setPanel({ kind: "stock", product: p })}>
+                  <button className="link" disabled={saving} onClick={() => open("stock", p.id)}>
                     Stock
                   </button>
                 </td>
@@ -87,11 +125,14 @@ export function AdminProducts() {
 
 interface FormProps {
   product?: Product;
+  /** While a panel is saving, no other one can be opened. */
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
   onDone: () => Promise<void>;
   onCancel: () => void;
 }
 
-function ProductForm({ product, onDone, onCancel }: FormProps) {
+function ProductForm({ product, busy, setBusy, onDone, onCancel }: FormProps) {
   const [name, setName] = useState(product?.name ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
   const [category, setCategory] = useState(product?.category ?? "Home");
@@ -99,7 +140,6 @@ function ProductForm({ product, onDone, onCancel }: FormProps) {
   const [price, setPrice] = useState(product ? (product.priceCents / 100).toFixed(2) : "");
   const [active, setActive] = useState(product?.active ?? true);
   const [stock, setStock] = useState("0");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function save(e: FormEvent) {
@@ -109,13 +149,16 @@ function ProductForm({ product, onDone, onCancel }: FormProps) {
     const fields = { name, description, category, emoji, active, priceCents: toCents(price) };
     try {
       if (product) {
-        await api("PATCH", `/admin/products/${product.id}`, fields);
+        // Only what was changed here, so that this can't undo another admin's edit.
+        const changed = Object.entries(fields).filter(([key, value]) => value !== product[key as keyof Product]);
+        await api("PATCH", `/admin/products/${product.id}`, Object.fromEntries(changed));
       } else {
         await api("POST", "/admin/products", { ...fields, stock: Number(stock) });
       }
       await onDone();
     } catch (err) {
       setError(message(err));
+    } finally {
       setBusy(false);
     }
   }
@@ -163,7 +206,7 @@ function ProductForm({ product, onDone, onCancel }: FormProps) {
       {error && <p className="notice error full">{error}</p>}
       <div className="toolbar full">
         <button disabled={busy}>Save</button>
-        <button type="button" className="ghost" onClick={onCancel}>
+        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>
           Cancel
         </button>
       </div>
@@ -171,11 +214,10 @@ function ProductForm({ product, onDone, onCancel }: FormProps) {
   );
 }
 
-function StockPanel({ product, onDone, onCancel }: FormProps & { product: Product }) {
+function StockPanel({ product, busy, setBusy, onDone, onCancel }: FormProps & { product: Product }) {
   const [quantity, setQuantity] = useState("10");
   const [note, setNote] = useState("");
   const [movements, setMovements] = useState<StockMovement[]>([]);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -193,6 +235,7 @@ function StockPanel({ product, onDone, onCancel }: FormProps & { product: Produc
       await onDone();
     } catch (err) {
       setError(message(err));
+    } finally {
       setBusy(false);
     }
   }
@@ -206,12 +249,12 @@ function StockPanel({ product, onDone, onCancel }: FormProps & { product: Produc
       </label>
       <label>
         Note
-        <input placeholder="Restock" value={note} onChange={(e) => setNote(e.target.value)} />
+        <input placeholder="Restock" maxLength={60} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       {error && <p className="notice error full">{error}</p>}
       <div className="toolbar full">
         <button disabled={busy}>Add stock</button>
-        <button type="button" className="ghost" onClick={onCancel}>
+        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>
           Close
         </button>
       </div>

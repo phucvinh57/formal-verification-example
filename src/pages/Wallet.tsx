@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { message, money, toCents } from "../format";
 import { useUser } from "../state/user";
@@ -9,6 +9,10 @@ export function Wallet() {
   const [amount, setAmount] = useState("50");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    refreshUser().catch((err) => setError(message(err)));
+  }, [refreshUser]);
 
   async function topUp() {
     setBusy(true);

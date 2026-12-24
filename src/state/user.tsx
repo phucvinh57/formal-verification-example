@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { api, setApiUser } from "../api";
 import { message } from "../format";
 import type { User } from "../types";
+import { useLatest } from "./latest";
 
 interface UserState {
   users: User[];
@@ -17,18 +18,26 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState(() => Number(localStorage.getItem("userId")) || 1);
   const [error, setError] = useState("");
 
+  const startRequest = useLatest();
+
   const refreshUser = useCallback(async () => {
-    setUsers(await api<User[]>("GET", "/users"));
-  }, []);
+    const isLatest = startRequest();
+    const list = await api<User[]>("GET", "/users");
+    if (isLatest()) setUsers(list);
+  }, [startRequest]);
 
   useEffect(() => {
     refreshUser().catch((err) => setError(message(err)));
   }, [refreshUser]);
 
-  const switchUser = useCallback((id: number) => {
-    localStorage.setItem("userId", String(id));
-    setUserId(id);
-  }, []);
+  const switchUser = useCallback(
+    (id: number) => {
+      localStorage.setItem("userId", String(id));
+      setUserId(id);
+      refreshUser().catch(console.error); // the wallet may have changed since the list was loaded
+    },
+    [refreshUser],
+  );
 
   const user = users.find((u) => u.id === userId) ?? users[0];
   if (error) return <p className="page notice error">Can't reach the shop: {error}</p>;

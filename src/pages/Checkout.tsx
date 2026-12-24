@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { message, money } from "../format";
 import { useCart } from "../state/cart";
+import { useLatest, useMounted } from "../state/latest";
 import type { Order, Quote } from "../types";
 
 export function Checkout() {
@@ -10,36 +11,59 @@ export function Checkout() {
   const { cart, refreshCart } = useCart();
   const [code, setCode] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
+  // One visit places one order, however often the button is pressed.
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const applied = useRef(""); // the coupon of the quote on screen
+  const wanted = useRef(""); // the coupon asked for last, perhaps still being priced
+  const startQuote = useLatest();
+  const mounted = useMounted();
+
+  /** Prices the cart with a coupon. If that fails, the quote falls back to the previous coupon, or to none. */
+  const loadQuote = useCallback(
+    async (coupon: string) => {
+      const isLatest = startQuote();
+      wanted.current = coupon;
+      let problem = "";
+      const candidates = [...new Set([coupon, applied.current, ""])];
+      for (const candidate of candidates) {
+        try {
+          const found = await api<Quote>("POST", "/checkout/quote", { coupon: candidate });
+          if (!isLatest()) return;
+          applied.current = candidate;
+          wanted.current = candidate;
+          setQuote(found);
+          break;
+        } catch (err) {
+          if (!isLatest()) return;
+          problem ||= message(err);
+        }
+      }
+      setError(problem);
+    },
+    [startQuote],
+  );
 
   useEffect(() => {
-    api<Quote>("POST", "/checkout/quote", { coupon: "" })
-      .then(setQuote)
-      .catch((err) => setError(message(err)));
-  }, [cart]);
-
-  async function applyCoupon() {
-    try {
-      setQuote(await api<Quote>("POST", "/checkout/quote", { coupon: code.trim() }));
-      setError("");
-    } catch (err) {
-      setError(message(err));
-    }
-  }
+    loadQuote(wanted.current);
+  }, [cart, loadQuote]);
 
   async function placeOrder() {
+    setPlacing(true);
     setError("");
     try {
       const order = await api<Order>(
         "POST",
         "/checkout",
         { coupon: quote?.code ?? "" },
-        { "Idempotency-Key": crypto.randomUUID() },
+        { "Idempotency-Key": idempotencyKey },
       );
-      navigate(`/orders/${order.id}`);
-      await refreshCart();
+      if (mounted.current) navigate(`/orders/${order.id}`);
+      refreshCart().catch(console.error);
     } catch (err) {
       setError(message(err));
+      setPlacing(false);
     }
   }
 
@@ -72,7 +96,7 @@ export function Checkout() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
-          <button className="ghost" onClick={applyCoupon}>
+          <button className="ghost" onClick={() => loadQuote(code.trim())}>
             Apply
           </button>
         </div>
@@ -95,7 +119,7 @@ export function Checkout() {
           </ul>
         )}
         {error && <p className="notice error">{error}</p>}
-        <button className="wide" onClick={placeOrder}>
+        <button className="wide" disabled={placing} onClick={placeOrder}>
           Place order
         </button>
       </div>

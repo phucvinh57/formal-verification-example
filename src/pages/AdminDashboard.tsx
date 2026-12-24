@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { StatusBadge } from "../components/StatusBadge";
 import { dateTime, message, money } from "../format";
+import { useLatest } from "../state/latest";
 import type { Dashboard, Provider } from "../types";
 
 export function AdminDashboard() {
@@ -11,32 +12,37 @@ export function AdminDashboard() {
   const [failureRate, setFailureRate] = useState("");
   const [error, setError] = useState("");
 
+  const startRequest = useLatest();
+
   const load = useCallback(async () => {
+    const isLatest = startRequest();
     const [dashboard, view] = await Promise.all([
       api<Dashboard>("GET", "/admin/dashboard"),
       api<Provider>("GET", "/admin/provider"),
     ]);
+    if (!isLatest()) return;
     setData(dashboard);
     setProvider(view);
     setDelayMs(String(view.settings.delayMs));
     setFailureRate(String(view.settings.failureRate));
-  }, []);
+  }, [startRequest]);
 
   useEffect(() => {
     load().catch((err) => setError(message(err)));
   }, [load]);
 
   async function saveProvider() {
+    const isLatest = startRequest();
     try {
-      setProvider(
-        await api<Provider>("PUT", "/admin/provider", {
-          delayMs: Number(delayMs),
-          failureRate: Number(failureRate),
-        }),
-      );
+      const view = await api<Provider>("PUT", "/admin/provider", {
+        delayMs: Number(delayMs),
+        failureRate: Number(failureRate),
+      });
+      if (!isLatest()) return;
+      setProvider(view);
       setError("");
     } catch (err) {
-      setError(message(err));
+      if (isLatest()) setError(message(err));
     }
   }
 
