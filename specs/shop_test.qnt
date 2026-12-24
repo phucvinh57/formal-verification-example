@@ -1,5 +1,5 @@
-// Scenarios on the backend model. Happy paths check that the model works; each `bug…Test`
-// is the shortest known run that breaks a README rule, and passes while the code is broken.
+// Scenarios on the backend model. Happy paths check that the model works. The others replay the
+// shortest known interleavings that broke a README rule, and expect the rule to hold now.
 module shop_test {
   import shop_values.* from "./shop"
   import shop(USERS = Set(1, 2), PRODUCTS = SMALL_PRODUCTS, COUPONS = SMALL_COUPONS, KEYS = Set("k1"),
@@ -26,7 +26,7 @@ module shop_test {
     })
 
   run cardOrderCancelledTest = init.then(order1(1, 2, 1, "")).then(payCard(1))
-    .then(cancel(1, 1)).then(providerRefundOk(1))
+    .then(cancel(1, 1)).then(providerRefundOk(1)).then(refundFinish(1))
     .expect(and {
       db.orders.get(1).status == Cancelled, charges.get(1).refunded == 15, db.products.get(2).stock == 1,
       historyMatchesStock, refundsWithinPayment, refundShownOnlyWhenReturned, dashboardShowsNetRevenue,
@@ -44,11 +44,11 @@ module shop_test {
 
   run cardPaidAfterExpiryIsReversedTest = init.then(order1(1, 2, 1, "")).then(payBegin(1, 1, Card))
     .then(cardInsert(1)).then(deadlinePasses(1)).then(expiryList(2)).then(expireOne(2, 1))
-    .then(chargeSucceeds(1)).then(cardSettle(1)).then(providerRefundOk(1))
-    .expect(and { db.orders.get(1).status == Expired, reversedPaymentReturned, kept(1) == 0 })
+    .then(chargeSucceeds(1)).then(cardSettle(1)).then(providerReverseOk(1)).then(reverseRecord(1))
+    .expect(and { db.orders.get(1).status == Expired, db.payments.get(1).status == Reversed, kept(1) == 0 })
 
   run soldOutIsRefusedTest = init.then(order1(1, 2, 1, "")).then(addToCart(2, 2, 1))
-    .then(checkoutBegin(1, 2, "", "")).then(checkoutRead(1))
+    .then(checkoutBegin(1, 2, "", "")).then(checkoutRead(1)).then(checkoutCommit(1))
     .expect(procs.get(1) == Idle and db.orders.keys() == Set(1))
 
   // ---- stock
@@ -57,111 +57,152 @@ module shop_test {
     checkoutBegin(1, u, code, key).then(checkoutBegin(2, v, code, key))
       .then(checkoutRead(1)).then(checkoutRead(2)).then(checkoutCommit(1)).then(checkoutCommit(2))
 
-  run bugLastUnitSoldTwiceTest = init.then(addToCart(1, 2, 1)).then(addToCart(2, 2, 1))
-    .then(twoCheckouts(1, 2, 2, "", "")).expect(not(stockNeverNegative))
+  /// Two requests of one customer: the second waits for the cart, then finds it empty.
+  run twoClicks(u: int, code: str, key: str): bool =
+    checkoutBegin(1, u, code, key).then(checkoutBegin(2, u, code, key))
+      .then(checkoutRead(1)).expect(cartLineLocked(u, 1))
+      .then(checkoutCommit(1)).then(checkoutRead(2)).expect(procs.get(2) == Idle)
 
-  run bugEditOverwritesStockTest = init.then(addToCart(1, 1, 1)).then(updateRead(2, 1, 5, true))
+  run lastUnitSoldOnceTest = init.then(addToCart(1, 2, 1)).then(addToCart(2, 2, 1))
+    .then(twoCheckouts(1, 2, 2, "", "")).expect(stockNeverNegative and db.orders.keys() == Set(1))
+
+  run editKeepsStockTest = init.then(addToCart(1, 1, 1)).then(updateRead(2, 1, 7, true))
     .then(checkoutBegin(1, 1, "", "")).then(checkoutRead(1)).then(checkoutCommit(1)).then(updateSave(2))
-    .expect(not(reservedMatchesPendingOrders))
+    .expect(reservedMatchesPendingOrders and db.products.get(1).price == 7 and db.products.get(1).reserved == 1)
 
-  run bugLongRestockNoteLosesHistoryTest = init.then(restockAdd(1, 1, 1)).then(restockRecord(1, false))
-    .expect(not(historyMatchesStock))
+  run longRestockNoteChangesNothingTest = init.then(restockBegin(1, 1, 1)).then(restockCommit(1, false))
+    .expect(historyMatchesStock and db.products.get(1).stock == 2)
 
-  run bugRefundRestocksShippedItemsTest = init.then(order1(1, 2, 1, "")).then(payWallet(1))
+  run refundLeavesShippedItemsTest = init.then(order1(1, 2, 1, "")).then(payWallet(1))
     .then(refundRead(1, 1, 15)).then(advance(1, Shipped)).then(refundCommit(1))
-    .expect(not(shippedItemsNotRestocked))
+    .expect(shippedItemsNotRestocked and db.orders.get(1).status == Refunded and db.products.get(2).stock == 0)
 
   // ---- cart and checkout
 
-  run bugNegativeQuantityTest = init.then(addToCart(1, 1, 1)).then(setCartQuantity(1, 1, -1))
-    .expect(not(cartQuantitiesPositive))
+  run negativeQuantityRefusedTest = init.then(addToCart(1, 1, 1)).then(setCartQuantity(1, 1, -1))
+    .expect(cartQuantitiesPositive and db.carts.get(1).get(1) == 1)
 
-  run bugNegativeOrderReservesNegativeTest = init.then(addToCart(1, 1, 1)).then(setCartQuantity(1, 1, -1))
+  run negativeQuantityNeverOrderedTest = init.then(addToCart(1, 1, 1)).then(setCartQuantity(1, 1, -1))
     .then(checkoutBegin(1, 1, "", "")).then(checkoutRead(1)).then(checkoutCommit(1))
-    .expect(db.orders.get(1).quote.total == -5 and not(stockNeverNegative))
+    .expect(db.orders.get(1).quote.total == 5 and stockNeverNegative)
 
-  run bugSameKeyTwoOrdersTest = init.then(addToCart(1, 1, 1))
-    .then(twoCheckouts(1, 1, 1, "", "k1")).expect(not(oneOrderPerKey))
+  run sameKeyOneOrderTest = init.then(addToCart(1, 1, 1))
+    .then(twoClicks(1, "", "k1")).expect(oneOrderPerKey and db.orders.keys() == Set(1))
 
-  run bugCheckoutDropsLaterAddTest = init.then(addToCart(1, 1, 1)).then(checkoutBegin(1, 1, "", ""))
+  /// The second request finds a new cart, so only the unique index stops it.
+  run sameKeyWithRefilledCartTest = init.then(addToCart(1, 1, 1))
+    .then(checkoutBegin(1, 1, "", "k1")).then(checkoutBegin(2, 1, "", "k1"))
+    .then(checkoutRead(1)).then(checkoutCommit(1)).then(addToCart(1, 1, 1))
+    .then(checkoutRead(2)).then(checkoutCommit(2))
+    .expect(oneOrderPerKey and db.carts.get(1).get(1) == 1)
+
+  run checkoutKeepsLaterAddTest = init.then(addToCart(1, 1, 1)).then(checkoutBegin(1, 1, "", ""))
     .then(checkoutRead(1)).then(addToCart(1, 2, 1)).then(checkoutCommit(1))
-    .expect(not(checkoutKeepsLaterAdds))
+    .expect(checkoutKeepsLaterAdds and db.carts.get(1) == Map(2 -> 1))
 
   // ---- coupons
 
-  run bugHalfCentRoundedDownTest = init.then(order1(1, 1, 1, "SAVE10"))
-    .expect(db.orders.get(1).quote.discount == 0 and not(discountRoundedHalfUp))
+  run halfCentRoundedUpTest = init.then(order1(1, 1, 1, "SAVE10"))
+    .expect(db.orders.get(1).quote.discount == 1 and discountRoundedHalfUp)
 
-  run bugDiscountAboveSubtotalPaysCustomerTest = init.then(order1(1, 1, 1, "WELCOME")).then(payWallet(1))
-    .expect(not(discountWithinSubtotal) and db.wallets.get(1) == 55)
+  run discountStopsAtSubtotalTest = init.then(order1(1, 1, 1, "WELCOME")).then(payWallet(1))
+    .expect(discountWithinSubtotal and db.orders.get(1).status == Paid and db.wallets.get(1) == 40)
 
-  /// The negative total is credited on payment and debited, unchecked, on cancellation.
-  run bugCancellingNegativeOrderOverdrawsWalletTest = init.then(order1(1, 1, 1, "WELCOME")).then(payWallet(1))
+  /// The second product now costs more than the wallet holds.
+  run cancellingFreeOrderKeepsWalletTest = init.then(order1(1, 1, 1, "WELCOME")).then(payWallet(1))
     .then(updateRead(1, 2, 55, true)).then(updateSave(1)).then(order1(1, 2, 1, "")).then(payWallet(2))
-    .then(cancel(1, 1)).expect(db.wallets.get(1) == -15 and not(walletNeverNegative))
+    .then(cancel(1, 1)).expect(db.wallets.get(1) == 40 and db.orders.get(2).status == Pending and walletNeverNegative)
 
-  run bugCouponTwiceByOneCustomerTest = init.then(addToCart(1, 1, 1))
-    .then(twoCheckouts(1, 1, 1, "SAVE10", "")).expect(not(couponOncePerCustomer))
+  run couponOncePerCustomerTest = init.then(addToCart(1, 1, 1))
+    .then(twoClicks(1, "SAVE10", "")).expect(couponOncePerCustomer and activeUses(db, "SAVE10") == Set(1))
 
-  run bugCouponOverLimitTest = init.then(addToCart(1, 1, 1)).then(addToCart(2, 1, 1))
-    .then(twoCheckouts(1, 2, 1, "FLASH50", "")).expect(not(couponWithinLimit))
+  run couponWithinLimitTest = init.then(addToCart(1, 1, 1)).then(addToCart(2, 1, 1))
+    .then(twoCheckouts(1, 2, 1, "FLASH50", ""))
+    .expect(couponWithinLimit and activeUses(db, "FLASH50") == Set(1))
 
-  run bugExpiryKeepsCouponTest = init.then(order1(1, 1, 1, "SAVE10")).then(deadlinePasses(1))
-    .then(expiryList(1)).then(expireOne(1, 1)).expect(not(closedOrdersReturnCoupon))
+  run expiryReturnsCouponTest = init.then(order1(1, 1, 1, "SAVE10")).then(deadlinePasses(1))
+    .then(expiryList(1)).then(expireOne(1, 1))
+    .expect(closedOrdersReturnCoupon and activeUses(db, "SAVE10") == Set())
 
   // ---- order lifecycle
 
-  run bugUnpaidOrderShippedTest = init.then(order1(1, 1, 1, "")).then(advance(1, Shipped))
-    .expect(not(onlyAllowedMoves) and not(dashboardShowsNetRevenue))
+  run unpaidOrderNotShippedTest = init.then(order1(1, 1, 1, "")).then(advance(1, Shipped))
+    .expect(onlyAllowedMoves and dashboardShowsNetRevenue and db.orders.get(1).status == Pending)
 
-  run bugCancelledOrderShippedTest = init.then(order1(1, 1, 1, "")).then(cancel(1, 1))
-    .then(advance(1, Shipped)).expect(db.moves.contains((Cancelled, Shipped)))
+  run cancelledOrderNotShippedTest = init.then(order1(1, 1, 1, "")).then(cancel(1, 1))
+    .then(advance(1, Shipped)).expect(not(db.moves.contains((Cancelled, Shipped))))
 
-  run bugPaidOrderExpiredTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Wallet))
+  run paidOrderNotExpiredTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Wallet))
     .then(deadlinePasses(1)).then(expiryList(2)).then(walletLock(1)).then(walletCommit(1))
     .then(expireOne(2, 1))
-    .expect(db.moves.contains((Paid, Expired)) and not(stockNeverNegative))
+    .expect(db.orders.get(1).status == Paid and onlyAllowedMoves and stockNeverNegative)
 
   // ---- money
 
-  run bugTopUpLostDuringPaymentTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Wallet))
+  run topUpDuringPaymentKeptTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Wallet))
     .then(walletLock(1)).then(topUp(1, 10)).then(walletCommit(1))
-    .expect(db.wallets.get(1) == 35 and not(walletReflectsEveryMovement))
+    .expect(db.wallets.get(1) == 45 and walletReflectsEveryMovement)
 
-  run bugTimedOutPaymentChargedTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Card))
-    .then(cardInsert(1)).then(chargeTimesOut(1)).then(lateAnswer(1, true))
-    .expect(not(failedPaymentNotCharged) and not(noLeakedGoroutines))
+  run timedOutPaymentSettlesTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Card))
+    .then(cardInsert(1)).then(chargeTimesOut(1)).then(lateAnswer(1, 1, true))
+    .expect(failedPaymentNotCharged and noLeakedGoroutines)
+    .then(cardSettle(1)).expect(db.orders.get(1).status == Paid and kept(1) == 5)
 
-  run bugRetryAfterTimeoutChargesTwiceTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Card))
-    .then(cardInsert(1)).then(chargeTimesOut(1)).then(lateAnswer(1, true)).then(payCard(1))
-    .expect(not(chargedAtMostOnce))
+  run timedOutPaymentDeclinedTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Card))
+    .then(cardInsert(1)).then(chargeTimesOut(1)).then(lateAnswer(1, 1, false))
+    .expect(db.payments.get(1).status == Failed).then(payCard(1)).expect(db.orders.get(1).status == Paid)
 
-  run bugConcurrentRefundsTest = init.then(order1(1, 2, 1, "")).then(payWallet(1))
+  run retryAfterTimeoutChargesOnceTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Card))
+    .then(cardInsert(1)).then(chargeTimesOut(1)).then(lateAnswer(3, 1, true))
+    .then(payBegin(1, 1, Card)).then(cardInsert(1)).expect(procs.get(1) == Idle)
+    .then(cardSettle(3)).expect(chargedAtMostOnce and charges.keys() == Set(1) and db.orders.get(1).status == Paid)
+
+  run concurrentRefundsTest = init.then(order1(1, 2, 1, "")).then(payWallet(1))
     .then(refundRead(1, 1, 15)).then(refundRead(2, 1, 15)).then(refundCommit(1)).then(refundCommit(2))
-    .expect(db.wallets.get(1) == 55 and not(refundsWithinPayment) and not(restockedAtMostOnce))
+    .expect(db.wallets.get(1) == 40 and refundsWithinPayment and restockedAtMostOnce)
 
-  run bugCancelIgnoresPartialRefundTest = init.then(order1(1, 2, 1, "")).then(payWallet(1))
+  run cancelAfterPartialRefundTest = init.then(order1(1, 2, 1, "")).then(payWallet(1))
     .then(refundRead(1, 1, 1)).then(refundCommit(1)).then(cancel(1, 1))
-    .expect(db.wallets.get(1) == 41 and not(refundsWithinPayment))
+    .expect(db.wallets.get(1) == 40 and refundsWithinPayment)
 
-  /// The provider rejects the oversized request, so the customer loses the remaining 14.
-  run bugCancelAfterPartialCardRefundReturnsNothingTest = init.then(order1(1, 2, 1, "")).then(payCard(1))
-    .then(refundRead(1, 1, 1)).then(refundCommit(1)).then(providerRefundOk(1)).then(cancel(1, 1))
-    .expect(not(providerAccepts(charges.get(1), 15)))
-    .then(providerRefundFails(1))
-    .expect(db.orders.get(1).refunded == 16 and charges.get(1).refunded == 1 and not(refundEventuallyReturned))
+  run cancelAfterPartialCardRefundTest = init.then(order1(1, 2, 1, "")).then(payCard(1))
+    .then(refundRead(1, 1, 1)).then(refundCommit(1)).then(providerRefundOk(1)).then(refundFinish(1))
+    .then(cancel(1, 1)).expect(providerAccepts(charges.get(1), 14))
+    .then(providerRefundOk(1)).then(refundFinish(1))
+    .expect(db.orders.get(1).refunded == 15 and charges.get(1).refunded == 15 and refundEventuallyReturned)
 
-  run bugDeclinedRefundShownAsDoneTest = init.then(order1(1, 2, 1, "")).then(payCard(1))
+  run declinedRefundNotShownTest = init.then(order1(1, 2, 1, "")).then(payCard(1))
     .then(refundRead(1, 1, 15)).then(refundCommit(1)).then(providerRefundFails(1))
-    .expect(db.orders.get(1).status == Refunded and not(refundEventuallyReturned))
+    .expect(db.orders.get(1).status == Paid and db.orders.get(1).refunded == 0 and refundEventuallyReturned)
 
-  run bugDeclinedReversalKeepsMoneyTest = init.then(order1(1, 2, 1, "")).then(payBegin(1, 1, Card))
+  run declinedCancellationKeepsOrderTest = init.then(order1(1, 2, 1, "")).then(payCard(1))
+    .then(cancel(1, 1)).then(providerRefundFails(1)).expect(db.orders.get(1).status == Paid)
+    .then(advance(1, Shipped)).expect(db.orders.get(1).status == Shipped)
+
+  run pendingRefundBlocksShippingTest = init.then(order1(1, 2, 1, "")).then(payCard(1))
+    .then(cancel(1, 1)).then(advance(1, Shipped)).expect(db.orders.get(1).status == Paid)
+    .then(refundRead(2, 1, 1)).then(refundCommit(2)).expect(procs.get(2) == Idle)
+    .then(providerRefundOk(1)).then(refundFinish(1))
+    .expect(db.orders.get(1).status == Cancelled and cancelledMeansFullyReturned and db.products.get(2).stock == 1)
+
+  run declinedReversalRetriedTest = init.then(order1(1, 2, 1, "")).then(payBegin(1, 1, Card))
     .then(cardInsert(1)).then(cancel(2, 1)).then(chargeSucceeds(1)).then(cardSettle(1))
-    .then(providerRefundFails(1)).expect(not(reversedPaymentReturned))
+    .then(providerReverseFails(1)).expect(reversedPaymentReturned and reversalCanFinish and kept(1) == 15)
+    .then(reverseRetry(1, 1)).then(providerReverseOk(1)).then(reverseRecord(1))
+    .expect(db.payments.get(1).status == Reversed and kept(1) == 0)
 
-  run bugRevenueIgnoresPartialRefundTest = init.then(order1(1, 2, 1, "")).then(payWallet(1))
+  /// The second payment was allowed to start before the order expired.
+  run latePaymentOfClosedOrderNotChargedTest = init.then(order1(1, 1, 1, "")).then(payBegin(1, 1, Card))
+    .then(payBegin(2, 1, Card)).then(cardInsert(1)).then(deadlinePasses(1)).then(expiryList(3)).then(expireOne(3, 1))
+    .then(chargeSucceeds(1)).then(cardSettle(1)).then(cardInsert(2))
+    .expect(procs.get(2) == Idle and chargedAtMostOnce and charges.keys().size() == 1)
+
+  run removeOneTest = init.then(addToCart(1, 1, 2)).then(removeOne(1, 1)).expect(db.carts.get(1).get(1) == 1)
+    .then(removeOne(1, 1)).expect(db.carts.get(1).keys() == Set())
+
+  run revenueCountsPartialRefundTest = init.then(order1(1, 2, 1, "")).then(payWallet(1))
     .then(refundRead(1, 1, 1)).then(refundCommit(1))
-    .expect(dashboardRevenue == 15 and netRevenue == 14)
+    .expect(dashboardRevenue == 14 and netRevenue == 14 and revenueIsMoneyHeld)
 
   // ---- pure pricing
 

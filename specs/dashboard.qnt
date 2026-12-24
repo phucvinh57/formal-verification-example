@@ -1,6 +1,6 @@
 // Dashboard. Grounds: application/reports.go, postgres/reports.go.
-// One goroutine per status; each adds to shared fields without synchronisation, and each runs its
-// own query, so there is no common snapshot. What revenue should mean is checked in shop.qnt.
+// One SQL statement returns the figures of every status, so they share one snapshot. A single
+// goroutine then adds them up, status by status. What revenue should mean is checked in shop.qnt.
 module dashboard {
   type StatusId = int
   type Sum = { orders: int, cents: int }
@@ -12,7 +12,7 @@ module dashboard {
     | Done
 
   const STATUSES: Set[StatusId]
-  const EARNING: Set[StatusId]          // CountsAsRevenue
+  const EARNING: Set[StatusId]          // statuses whose orders still hold money; the others add 0
   const COUNTS: StatusId -> int         // orders per status, each worth PRICE
   const PRICE: int
   const MAX_MOVES: int                  // orders changing status while the report runs
@@ -23,22 +23,35 @@ module dashboard {
   var revenue: int
   var listed: Set[StatusId]
   var moves: int
+  var snapshot: StatusId -> int         // ghost: rows when the query ran
 
   pure def total(m: StatusId -> int): int = m.keys().fold(0, (acc, s) => acc + m.get(s))
 
   action init: bool = all {
     rows' = COUNTS, tasks' = STATUSES.mapBy(_ => Query),
-    orders' = 0, revenue' = 0, listed' = Set(), moves' = 0,
+    orders' = 0, revenue' = 0, listed' = Set(), moves' = 0, snapshot' = Map(),
   }
 
-  action goto(s: StatusId, t: Task): bool = all { tasks' = tasks.set(s, t), rows' = rows, moves' = moves }
+  action goto(s: StatusId, t: Task): bool = all { tasks' = tasks.set(s, t), rows' = rows, moves' = moves, snapshot' = snapshot }
   action local(s: StatusId, t: Task): bool = all {
     goto(s, t), orders' = orders, revenue' = revenue, listed' = listed,
   }
 
-  /// Each load and each store is its own step: `+=` and append aren't atomic in Go.
-  action run_(s: StatusId): bool = match tasks.get(s) {
-    | Query => local(s, LoadOrders({ orders: rows.get(s), cents: rows.get(s) * PRICE }))
+  action query: bool = all {
+    tasks.keys().forall(s => tasks.get(s) == Query),
+    tasks' = STATUSES.mapBy(s => LoadOrders({ orders: rows.get(s), cents: rows.get(s) * PRICE })),
+    snapshot' = rows,
+    rows' = rows, moves' = moves, orders' = orders, revenue' = revenue, listed' = listed,
+  }
+
+  /// The loop works on one status at a time.
+  def isCurrent(s: StatusId): bool = STATUSES.forall(t => t < s implies tasks.get(t) == Done)
+
+  /// Each load and each store is its own step, though nobody interleaves with them any more.
+  action run_(s: StatusId): bool = all { isCurrent(s), runTask(s) }
+
+  action runTask(s: StatusId): bool = match tasks.get(s) {
+    | Query => all { false, local(s, Query) }
     | LoadOrders(q) => local(s, StoreOrders({ sum: q, seen: orders }))
     | StoreOrders(w) => all {
         goto(s, if (EARNING.contains(s)) LoadRevenue(w.sum) else LoadList),
@@ -58,13 +71,13 @@ module dashboard {
   action orderMoves(a: StatusId, b: StatusId): bool = all {
     a != b, rows.get(a) > 0, moves < MAX_MOVES,
     rows' = rows.setBy(a, n => n - 1).setBy(b, n => n + 1), moves' = moves + 1,
-    tasks' = tasks, orders' = orders, revenue' = revenue, listed' = listed,
+    snapshot' = snapshot, tasks' = tasks, orders' = orders, revenue' = revenue, listed' = listed,
   }
 
   action step: bool = {
     nondet s = STATUSES.oneOf()
     nondet t = STATUSES.oneOf()
-    any { run_(s), orderMoves(s, t) }
+    any { query, run_(s), orderMoves(s, t) }
   }
 
   val finished: bool = STATUSES.forall(s => tasks.get(s) == Done)
@@ -75,6 +88,12 @@ module dashboard {
   /// Only when nothing changed meanwhile, so a violation is purely the lost update.
   invariant revenueAddsUp: bool = (finished and moves == 0) implies
     revenue == EARNING.fold(0, (acc, s) => acc + rows.get(s) * PRICE)
+
+  /// Whatever changed meanwhile, all figures describe the same moment.
+  invariant reportIsOneSnapshot: bool = finished implies and {
+    orders == total(snapshot),
+    revenue == EARNING.fold(0, (acc, s) => acc + snapshot.get(s) * PRICE),
+  }
 
   observation wFinished = finished
   observation wMoved = moves > 0
