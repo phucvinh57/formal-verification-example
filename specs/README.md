@@ -5,7 +5,7 @@ The model describes the code as it is. The properties come from "How the shop sh
 sampled run breaks one any more. `SPOILERS.md` was not used.
 
 ```bash
-./specs/check.sh     # several minutes; needs `bun install`
+./specs/check.sh     # about three minutes; needs `bun install`
 ```
 
 | Output | Meaning |
