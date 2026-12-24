@@ -2,6 +2,8 @@
 # Typechecks every spec, runs the scenario tests, checks that every action is reachable and
 # simulates every invariant. Exits with 1 if a rule is VIOLATED or a spec is broken.
 #   JOBS, SAMPLES, STEPS and BACKEND (typescript or rust) can be set in the environment.
+#   VERIFY=1 model-checks instead, with `quint verify --backend tlc`: every reachable state of each
+#   small instance. Needs Java 21.
 set -uo pipefail
 cd "$(dirname "$0")" || exit
 export SAMPLES=${SAMPLES:-1500} STEPS=${STEPS:-60} BACKEND=${BACKEND:-typescript}
@@ -63,6 +65,41 @@ job() {
   esac
 }
 export -f invariants simulate verdict job
+
+# file, main, and the init and step to use if not the default ones. Every reachable state is visited.
+verified="cache cache_small
+events events_small
+dashboard dashboard_small
+locks locks_small
+ui uiFetchGuarded
+ui uiCart
+ui uiStepper
+ui uiProductForm
+ui uiQuote
+ui uiPlaceOrder
+ui uiOrderLive
+shop_verify pay_one_order initOrdered stepOrdered
+shop_verify pay_three_requests initOrdered stepOrdered
+shop_verify checkout_two_customers
+shop_verify checkout_during_edits
+shop_verify one_order_lifecycle"
+
+# TLC uses every core, so one model at a time.
+modelcheck() {
+  local file=$1 main=$2 init=${3:-init} step=${4:-step} out start=$SECONDS
+  out=$("$QUINT" verify "$file.qnt" --main "$main" --init "$init" --step "$step" --backend tlc --verbosity 3 2>&1 </dev/null)
+  if grep -q '^\[ok\]' <<<"$out"; then
+    echo "verified  $main ($(grep -o '[0-9]* distinct states' <<<"$out" | tail -1), $((SECONDS - start)) s)"
+  elif grep -q '^\[violation\]' <<<"$out"; then
+    echo "VIOLATED  $main"; sed -n '/^Error: Invariant/,/states generated/p' <<<"$out"; return 1
+  else echo "ERROR     $main"; tail -20 <<<"$out"; return 1; fi
+}
+
+if [[ -n ${VERIFY:-} ]]; then
+  failed=0
+  while read -r file main init step; do modelcheck "$file" "$main" "$init" "$step" || failed=1; done <<<"$verified"
+  exit $failed
+fi
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT

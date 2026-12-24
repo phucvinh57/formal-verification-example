@@ -3,7 +3,8 @@
 module shop_test {
   import shop_values.* from "./shop"
   import shop(USERS = Set(1, 2), PRODUCTS = SMALL_PRODUCTS, COUPONS = SMALL_COUPONS, KEYS = Set("k1"),
-              PROCS = Set(1, 2, 3), WALLET0 = 40, MAX_ORDERS = 3, MAX_TOPUPS = 2).* from "./shop"
+              PROCS = Set(1, 2, 3), WALLET0 = 40, MAX_ORDERS = 3, MAX_TOPUPS = 2,
+              MAX_QTY = 100, MAX_PAYMENTS = 100, MAX_ARRIVED = 100, PRICES = Set(5, 15)).* from "./shop"
   import pricing.* from "./pricing"
 
   // Products: 1 costs 5 with 2 in stock, 2 costs 15 with 1 in stock. Wallets start at 40.

@@ -89,6 +89,10 @@ module shop {
   const WALLET0: int
   const MAX_ORDERS: int     // model bound
   const MAX_TOPUPS: int     // model bound
+  const MAX_QTY: int        // model bound: units of one product in a cart
+  const MAX_PAYMENTS: int   // model bound: payment attempts, declined ones included
+  const MAX_ARRIVED: int    // model bound: no restock of a product once this many units have come in
+  const PRICES: Set[int]    // model bound: the prices an admin may set; none means no edits
 
   var db: Db
   var charges: ChargeId -> Charge
@@ -313,6 +317,7 @@ module shop {
 
   action addToCart(u: UserId, p: ProductId, qty: int): bool = all {
     qty > 0,
+    qty + (if (db.carts.get(u).keys().contains(p)) db.carts.get(u).get(p) else 0) <= MAX_QTY,
     db.products.get(p).exists,
     db.products.get(p).active,
     not(cartLineLocked(u, p)),
@@ -323,6 +328,7 @@ module shop {
   /// PATCH /cart/items/{id}: 0 removes, a negative quantity is refused.
   action setCartQuantity(u: UserId, p: ProductId, qty: int): bool = all {
     db.carts.get(u).keys().contains(p),
+    qty <= MAX_QTY,
     not(cartLineLocked(u, p)),
     atomically(if (qty < 0) db else { ...db, carts: db.carts.setBy(u, c =>
       if (qty == 0) c.keys().exclude(Set(p)).mapBy(k => c.get(k)) else c.put(p, qty)) }),
@@ -382,6 +388,7 @@ module shop {
     procs.get(i) == Idle,
     db.orders.get(o).status == Pending,
     not(db.orders.get(o).overdue),
+    db.payments.keys().size() < MAX_PAYMENTS,
     goto(i, if (m == Wallet) WalletLock(o) else CardInsert(o)),
     dbOnly(db),
   }
@@ -662,6 +669,7 @@ module shop {
     procs.get(i) == Idle,
     db.products.get(p).exists,
     qty > 0,
+    db.arrived.get(p) < MAX_ARRIVED,
     goto(i, Restocking({ product: p, qty: qty })),
     dbOnly(db),
   }
@@ -691,8 +699,16 @@ module shop {
     procs' = PROCS.mapBy(_ => Idle),
   }
 
+  /// Where a new request starts. The slots are interchangeable, so only the lowest idle one is
+  /// tried: any other choice leads to the same states with the slots renamed. With no idle slot
+  /// nothing can start, and any slot will do for the guards to refuse.
+  val startSlots: Set[ProcId] = {
+    val idle = PROCS.filter(i => procs.get(i) == Idle)
+    if (idle == Set()) PROCS else idle.filter(i => idle.forall(j => i <= j))
+  }
+
   action customerStep: bool = {
-    nondet i = PROCS.oneOf()
+    nondet i = startSlots.oneOf()
     nondet u = USERS.oneOf()
     nondet p = PRODUCTS.keys().oneOf()
     any {
@@ -709,11 +725,11 @@ module shop {
   }
 
   action adminStep: bool = {
-    nondet i = PROCS.oneOf()
+    nondet i = startSlots.oneOf()
     nondet p = PRODUCTS.keys().oneOf()
     any {
       createProduct(p, 5, 2),
-      { nondet price = Set(5, 15).oneOf() nondet on = Set(true, false).oneOf()
+      { nondet price = PRICES.oneOf() nondet on = Set(true, false).oneOf()
         updateRead(i, p, price, on) },
       restockBegin(i, p, 1),
       { nondet o = db.orders.keys().oneOf()
@@ -723,7 +739,7 @@ module shop {
   }
 
   action clockStep: bool = {
-    nondet i = PROCS.oneOf()
+    nondet i = startSlots.oneOf()
     any {
       { nondet o = db.orders.keys().oneOf() deadlinePasses(o) },
       expiryList(i),
@@ -772,7 +788,7 @@ module shop {
   }
 
   action stepOrdered: bool = {
-    nondet i = PROCS.oneOf()
+    nondet i = startSlots.oneOf()
     nondet o = db.orders.keys().oneOf()
     nondet u = USERS.oneOf()
     any {
@@ -1033,5 +1049,6 @@ module shop_values {
 module shop_small {
   import shop_values.*
   import shop(USERS = Set(1, 2), PRODUCTS = SMALL_PRODUCTS, COUPONS = SMALL_COUPONS, KEYS = Set("k1"),
-              PROCS = Set(1, 2, 3), WALLET0 = 40, MAX_ORDERS = 3, MAX_TOPUPS = 2).*
+              PROCS = Set(1, 2, 3), WALLET0 = 40, MAX_ORDERS = 3, MAX_TOPUPS = 2,
+              MAX_QTY = 100, MAX_PAYMENTS = 100, MAX_ARRIVED = 100, PRICES = Set(5, 15)).*
 }
