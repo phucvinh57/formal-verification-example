@@ -37,6 +37,9 @@ func CheckTopUp(cents int64) error {
 type Repository interface {
 	List(ctx context.Context) ([]User, error)
 	Get(ctx context.Context, id int64) (User, error)
+	// Lock is Get, but also locks the user for the rest of the transaction.
+	Lock(ctx context.Context, id int64) (User, error)
+	// SetWallet needs the lock, or it overwrites changes made since the user was read.
 	SetWallet(ctx context.Context, userID, cents int64) error
 	CreditWallet(ctx context.Context, userID, cents int64) error
 }

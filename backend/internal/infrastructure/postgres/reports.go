@@ -6,14 +6,18 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/phucvinh57/formal-verification-example/backend/internal/application"
-	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/order"
 )
 
-func (r reports) SummariseStatus(ctx context.Context, status order.Status) (application.StatusSummary, error) {
-	s := application.StatusSummary{Status: status}
-	err := r.db.QueryRow(ctx, `SELECT count(*), COALESCE(sum(total_cents), 0)::bigint FROM orders WHERE status = $1`, status).
-		Scan(&s.Orders, &s.TotalCents)
-	return s, err
+// SummariseOrders is one statement, so all its figures come from the same snapshot.
+func (r reports) SummariseOrders(ctx context.Context) ([]application.StatusSummary, error) {
+	rows, err := r.db.Query(ctx, `SELECT o.status, count(*)::int, sum(o.total_cents)::bigint,
+			sum((SELECT COALESCE(sum(p.amount_cents), 0) FROM payments p WHERE p.order_id = o.id AND p.status = 'succeeded')
+			  - (SELECT COALESCE(sum(f.amount_cents), 0) FROM refunds f WHERE f.order_id = o.id AND f.status = 'completed'))::bigint
+		FROM orders o GROUP BY o.status`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[application.StatusSummary])
 }
 
 func (r reports) ListTopProducts(ctx context.Context, limit int) ([]application.TopProduct, error) {

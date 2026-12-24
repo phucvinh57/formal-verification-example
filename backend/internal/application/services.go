@@ -30,7 +30,7 @@ func NewServices(d Dependencies) Services {
 	notifier := orderNotifier{cache: d.Cache, events: d.Events}
 	return Services{
 		Catalog:  &CatalogService{store: d.Store, repos: repos, cache: d.Cache},
-		Cart:     &CartService{repos: repos},
+		Cart:     &CartService{store: d.Store, repos: repos},
 		Checkout: &CheckoutService{orderNotifier: notifier, store: d.Store, repos: repos, orderTTL: d.OrderTTL},
 		Orders:   &OrderService{orderNotifier: notifier, store: d.Store, repos: repos, gateway: d.Gateway},
 		Payments: &PaymentService{orderNotifier: notifier, store: d.Store, repos: repos, gateway: d.Gateway},

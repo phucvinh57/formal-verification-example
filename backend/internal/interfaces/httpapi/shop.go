@@ -162,7 +162,7 @@ func (a *API) addToCart(c *echo.Context) error {
 }
 
 type quantityInput struct {
-	Quantity int `json:"quantity"`
+	Quantity int `json:"quantity" validate:"min=0" message:"The quantity can't be negative."`
 }
 
 // setCartQuantity godoc
@@ -216,6 +216,30 @@ func (a *API) removeFromCart(c *echo.Context) error {
 		return err
 	}
 	cart, err := a.svc.Cart.SetQuantity(c.Request().Context(), currentUser(c).ID, id, 0)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, cart)
+}
+
+// removeOneFromCart godoc
+//
+//	@Summary	Remove one unit of a cart item
+//	@Tags		cart
+//	@Produce	json
+//	@Security	UserID
+//	@Param		id	path	int	true	"Product ID"
+//	@Success	200	{object}	cart.Cart
+//	@Failure	400	{object}	errorResponse
+//	@Failure	401	{object}	errorResponse
+//	@Failure	500	{object}	errorResponse
+//	@Router		/cart/items/{id}/remove-one [post]
+func (a *API) removeOneFromCart(c *echo.Context) error {
+	id, err := pathID(c)
+	if err != nil {
+		return err
+	}
+	cart, err := a.svc.Cart.RemoveOne(c.Request().Context(), currentUser(c).ID, id)
 	if err != nil {
 		return err
 	}
@@ -416,6 +440,11 @@ func (a *API) orderEvents(c *echo.Context) error {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	rc := http.NewResponseController(w)
+	// The browser reloads the order when the stream opens. A comment goes out with the
+	// headers, because proxies may hold those back until the body starts.
+	if _, err := fmt.Fprint(w, ": open\n\n"); err != nil {
+		return err
+	}
 	if err := rc.Flush(); err != nil {
 		return err
 	}

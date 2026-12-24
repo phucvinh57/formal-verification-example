@@ -40,10 +40,19 @@ func CheckAddition(quantity int) error {
 	return nil
 }
 
+// CheckQuantity validates a new quantity for an item. 0 removes it.
+func CheckQuantity(quantity int) error {
+	if quantity < 0 {
+		return shared.Invalid("The quantity can't be negative.")
+	}
+	return nil
+}
+
 type Repository interface {
 	List(ctx context.Context, userID int64) ([]Item, error)
+	// Lock locks the items for the rest of the transaction and returns them by ascending product ID.
+	Lock(ctx context.Context, userID int64) ([]Item, error)
 	Add(ctx context.Context, userID, productID int64, quantity int) error
 	SetQuantity(ctx context.Context, userID, productID int64, quantity int) error
 	Remove(ctx context.Context, userID, productID int64) error
-	Clear(ctx context.Context, userID int64) error
 }

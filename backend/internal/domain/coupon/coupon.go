@@ -40,15 +40,21 @@ func (c Coupon) CheckUses(total, byUser int) error {
 	return nil
 }
 
+// Discount rounds percentages to the nearest cent, half a cent up, and never
+// exceeds the subtotal.
 func (c Coupon) Discount(subtotalCents int64) int64 {
+	discount := c.Value
 	if c.Kind == "percent" {
-		return int64(float64(subtotalCents) * float64(c.Value) / 100)
+		discount = (subtotalCents*c.Value + 50) / 100
 	}
-	return c.Value
+	return min(discount, subtotalCents)
 }
 
 type Repository interface {
 	FindByCode(ctx context.Context, code string) (Coupon, error)
+	// Lock is FindByCode, but also locks the coupon for the rest of the transaction,
+	// so that its uses can be counted and added to.
+	Lock(ctx context.Context, code string) (Coupon, error)
 	// CountRedemptions returns the active uses of a coupon, in total and by one user.
 	CountRedemptions(ctx context.Context, couponID, userID int64) (total, byUser int, err error)
 	InsertRedemption(ctx context.Context, couponID, userID, orderID int64) error

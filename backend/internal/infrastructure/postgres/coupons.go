@@ -6,10 +6,20 @@ import (
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/coupon"
 )
 
+const couponQuery = `SELECT id, code, kind, value, min_subtotal_cents, max_uses, expires_at
+	FROM coupons WHERE code = upper($1)`
+
 func (r coupons) FindByCode(ctx context.Context, code string) (coupon.Coupon, error) {
+	return r.find(ctx, couponQuery, code)
+}
+
+func (r coupons) Lock(ctx context.Context, code string) (coupon.Coupon, error) {
+	return r.find(ctx, couponQuery+` FOR NO KEY UPDATE`, code)
+}
+
+func (r coupons) find(ctx context.Context, sql, code string) (coupon.Coupon, error) {
 	var c coupon.Coupon
-	err := r.db.QueryRow(ctx, `SELECT id, code, kind, value, min_subtotal_cents, max_uses, expires_at
-		FROM coupons WHERE code = upper($1)`, code).
+	err := r.db.QueryRow(ctx, sql, code).
 		Scan(&c.ID, &c.Code, &c.Kind, &c.Value, &c.MinSubtotalCents, &c.MaxUses, &c.ExpiresAt)
 	return c, notFound(err)
 }

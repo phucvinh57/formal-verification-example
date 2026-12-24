@@ -37,12 +37,22 @@ func (h *Hub) Unsubscribe(orderID int64, ch chan order.StatusChanged) {
 	close(ch)
 }
 
+// Publish never waits for a browser. If one doesn't keep up it loses its oldest
+// event; browsers reload the order on every event, so the latest one is enough.
+// Holding the lock keeps Unsubscribe from closing a channel that is being sent to.
 func (h *Hub) Publish(ev order.StatusChanged) {
 	h.mu.Lock()
-	subs := slices.Clone(h.subs[ev.OrderID])
-	h.mu.Unlock()
-
-	for _, ch := range subs {
-		ch <- ev
+	defer h.mu.Unlock()
+	for _, ch := range h.subs[ev.OrderID] {
+		select {
+		case ch <- ev:
+			continue
+		default:
+		}
+		select {
+		case <-ch:
+		default: // the browser has just read one
+		}
+		ch <- ev // there is room now, and only Publish sends
 	}
 }

@@ -4,6 +4,7 @@ package catalog
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/shared"
 )
@@ -91,6 +92,8 @@ func (p Product) CheckSellable(quantity int) error {
 	return nil
 }
 
+const maxNoteLength = 60
+
 // RestockNote validates a restock and returns the note to record with it.
 func RestockNote(quantity int, note string) (string, error) {
 	if quantity <= 0 {
@@ -98,6 +101,9 @@ func RestockNote(quantity int, note string) (string, error) {
 	}
 	if note == "" {
 		note = "Restock"
+	}
+	if utf8.RuneCountInString(note) > maxNoteLength {
+		return "", shared.Invalid("Keep the note to %d characters.", maxNoteLength)
 	}
 	return note, nil
 }

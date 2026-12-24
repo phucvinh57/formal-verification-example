@@ -51,6 +51,7 @@ func New(svc application.Services, hub *events.Hub, provider *cardprovider.Provi
 	user.POST("/cart/items", a.addToCart)
 	user.PATCH("/cart/items/:id", a.setCartQuantity)
 	user.DELETE("/cart/items/:id", a.removeFromCart)
+	user.POST("/cart/items/:id/remove-one", a.removeOneFromCart)
 	user.POST("/checkout/quote", a.quote)
 	user.POST("/checkout", a.checkout)
 	user.GET("/orders", a.listOrders)
