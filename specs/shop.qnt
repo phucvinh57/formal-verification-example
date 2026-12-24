@@ -53,6 +53,8 @@ module shop {
     moves: Set[(Status, Status)],     // ghost: every status change made
     droppedFromCart: bool,            // ghost: a checkout cleared units it didn't order
     toppedUp: int,                    // ghost: money added to wallets from outside
+    arrived: ProductId -> int,        // ghost: units that came in from outside, opening stock included
+    placed: OrderId -> { lines: Lines, quote: Quote },   // ghost: each order as it was placed
   }
 
   /// The provider's own record. `payment` is a ghost link to the attempt that caused it.
@@ -210,6 +212,7 @@ module shop {
       orders: d.orders.put(d.orders.keys().size() + 1, {
         user: u, status: Pending, lines: lines, quote: quote, key: key,
         released: false, overdue: false, refunded: 0, refunding: 0, everShipped: false, restocks: 0 }),
+      placed: d.placed.put(d.orders.keys().size() + 1, { lines: lines, quote: quote }),
       carts: d.carts.set(u, left),
       droppedFromCart: d.droppedFromCart or
         cart.keys().exists(p => units(cart, p) - units(left, p) > units(lines, p)) }
@@ -632,7 +635,7 @@ module shop {
     not(db.products.get(p).exists),
     price > 0,
     opening >= 0,
-    atomically({ ...db, products: db.products.set(p,
+    atomically({ ...db, arrived: db.arrived.set(p, opening), products: db.products.set(p,
       { exists: true, active: true, price: price, stock: opening, reserved: 0, history: opening }) }),
   }
 
@@ -667,7 +670,8 @@ module shop {
   action restockCommit(i: ProcId, noteFits: bool): bool = match procs.get(i) {
     | Restocking(r) => all {
         goto(i, Idle),
-        dbOnly(if (noteFits) addStock(db, r.product, r.qty).addMovement(r.product, r.qty) else db),
+        dbOnly(if (noteFits) { ...addStock(db, r.product, r.qty).addMovement(r.product, r.qty),
+          arrived: db.arrived.setBy(r.product, n => n + r.qty) } else db),
       }
     | _ => disabled
   }
@@ -681,6 +685,7 @@ module shop {
       wallets: USERS.mapBy(_ => WALLET0),
       orders: Map(), payments: Map(),
       ledger: USERS.mapBy(_ => WALLET0), moves: Set(), droppedFromCart: false, toppedUp: 0,
+      arrived: PRODUCTS.keys().mapBy(p => PRODUCTS.get(p).stock), placed: Map(),
     },
     charges' = Map(), late' = Set(), leaked' = 0, lateAnswers' = 0, topups' = 0,
     procs' = PROCS.mapBy(_ => Idle),
@@ -752,6 +757,7 @@ module shop {
       products: PRODUCTS, carts: USERS.mapBy(_ => Map()), wallets: USERS.mapBy(_ => WALLET0),
       orders: Map(), payments: Map(),
       ledger: USERS.mapBy(_ => WALLET0), moves: Set(), droppedFromCart: false, toppedUp: 0,
+      arrived: PRODUCTS.keys().mapBy(p => PRODUCTS.get(p).stock), placed: Map(),
     }
     nondet u = USERS.oneOf()
     nondet code = Set("", "SAVE10", "WELCOME").oneOf()
@@ -809,7 +815,26 @@ module shop {
 
   invariant restockedAtMostOnce: bool = ordersWhere(o => o.restocks > 1) == Set()
 
+  def paymentsOf(o: OrderId): Set[PaymentId] = allPayments.filter(i =>
+    db.payments.get(i).order == o and db.payments.get(i).status == Succeeded)
+
+  /// Paying is what takes units out of the warehouse, and only a restock brings them back.
+  invariant stockIsWhatWasNotSold: bool = PRODUCTS.keys().forall(p =>
+    db.products.get(p).stock == db.arrived.get(p) -
+      ordersWhere(o => o.lines.keys().contains(p))
+        .filter(o => paymentsOf(o) != Set() and db.orders.get(o).restocks == 0)
+        .sumOver(o => db.orders.get(o).lines.get(p)))
+
+  invariant returnedOrdersRestocked: bool = allOrders.forall(o => {
+    val r = db.orders.get(o)
+    (paymentsOf(o) != Set() and (r.status == Cancelled or (r.status == Refunded and not(r.everShipped))))
+      implies r.restocks == 1
+  })
+
   // Cart and checkout
+  invariant orderKeepsItsPrice: bool = allOrders.forall(o =>
+    db.placed.get(o) == { lines: db.orders.get(o).lines, quote: db.orders.get(o).quote })
+
   invariant cartQuantitiesPositive: bool = USERS.forall(u =>
     db.carts.get(u).keys().forall(p => db.carts.get(u).get(p) >= 1))
 
@@ -843,6 +868,11 @@ module shop {
     val r = db.orders.get(o)
     (r.status == Cancelled or r.status == Expired) implies (r.quote.coupon == "" or r.released)
   })
+
+  /// Given back only when the order closes. The rules above don't count uses that were given back.
+  invariant openOrdersKeepCoupon: bool = allOrders.forall(o =>
+    db.orders.get(o).released implies
+      (db.orders.get(o).status == Cancelled or db.orders.get(o).status == Expired))
 
   // Orders
   pure val ALLOWED_MOVES: Set[(Status, Status)] = Set(
@@ -922,6 +952,18 @@ module shop {
   invariant refundedMeansFullyReturned: bool = allOrders.forall(o =>
     db.orders.get(o).status == Refunded implies db.orders.get(o).refunded >= db.orders.get(o).quote.total)
 
+  invariant fullyReturnedIsClosed: bool = allOrders.forall(o => {
+    val r = db.orders.get(o)
+    (r.quote.total > 0 and r.refunded >= r.quote.total) implies (r.status == Refunded or r.status == Cancelled)
+  })
+
+  invariant paidExactlyOnce: bool = allOrders.forall(o => {
+    val status = db.orders.get(o).status
+    if (status == Pending or status == Expired) paymentsOf(o) == Set()
+    else if (status == Cancelled) paymentsOf(o).size() <= 1
+    else paymentsOf(o).size() == 1
+  })
+
   invariant paidExactlyTotal: bool = allPayments.forall(i =>
     db.payments.get(i).amount == db.orders.get(db.payments.get(i).order).quote.total)
 
@@ -952,6 +994,7 @@ module shop {
   observation wPaid = reached(Paid)
   observation wShipped = db.moves.contains((Paid, Shipped))
   observation wDelivered = db.moves.contains((Shipped, Delivered))
+  observation wDeliveredDirectly = db.moves.contains((Paid, Delivered))
   observation wCancelled = reached(Cancelled)
   observation wExpired = reached(Expired)
   observation wRefunded = reached(Refunded)
