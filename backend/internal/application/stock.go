@@ -6,7 +6,8 @@ import (
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/order"
 )
 
-// The functions below move an order's items through the warehouse.
+// The functions below move an order's items through the warehouse. Items are sorted by
+// product ID, so every transaction locks products in the same order.
 
 func releaseReserved(ctx context.Context, tx Repositories, items []order.Item) error {
 	for _, it := range items {

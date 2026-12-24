@@ -32,8 +32,18 @@ func (r products) ListLowStock(ctx context.Context, below int) ([]catalog.Produc
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[catalog.Product])
 }
 
+const productQuery = `SELECT ` + productColumns + ` FROM products WHERE id = $1`
+
 func (r products) Get(ctx context.Context, id int64) (catalog.Product, error) {
-	rows, err := r.db.Query(ctx, `SELECT `+productColumns+` FROM products WHERE id = $1`, id)
+	return r.find(ctx, productQuery, id)
+}
+
+func (r products) Lock(ctx context.Context, id int64) (catalog.Product, error) {
+	return r.find(ctx, productQuery+` FOR NO KEY UPDATE`, id)
+}
+
+func (r products) find(ctx context.Context, sql string, id int64) (catalog.Product, error) {
+	rows, err := r.db.Query(ctx, sql, id)
 	if err != nil {
 		return catalog.Product{}, err
 	}
@@ -51,8 +61,8 @@ func (r products) Insert(ctx context.Context, p catalog.Product) (int64, error) 
 
 func (r products) Save(ctx context.Context, p catalog.Product) error {
 	_, err := r.db.Exec(ctx, `UPDATE products SET name = $2, description = $3, category = $4, emoji = $5,
-		price_cents = $6, stock = $7, reserved = $8, active = $9 WHERE id = $1`,
-		p.ID, p.Name, p.Description, p.Category, p.Emoji, p.PriceCents, p.Stock, p.Reserved, p.Active)
+		price_cents = $6, active = $7 WHERE id = $1`,
+		p.ID, p.Name, p.Description, p.Category, p.Emoji, p.PriceCents, p.Active)
 	return err
 }
 

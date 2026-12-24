@@ -933,6 +933,57 @@ const docTemplate = `{
                 }
             }
         },
+        "/cart/items/{id}/remove-one": {
+            "post": {
+                "security": [
+                    {
+                        "UserID": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "cart"
+                ],
+                "summary": "Remove one unit of a cart item",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Product ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/cart.Cart"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/checkout": {
             "post": {
                 "security": [
@@ -1830,6 +1881,10 @@ const docTemplate = `{
         "httpapi.errorResponse": {
             "type": "object",
             "properties": {
+                "code": {
+                    "description": "Code is set for problems that clients may want to recognise.",
+                    "type": "string"
+                },
                 "error": {
                     "type": "string"
                 }
@@ -1861,7 +1916,8 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "quantity": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             }
         },
@@ -1957,6 +2013,10 @@ const docTemplate = `{
                     }
                 },
                 "paymentMethod": {
+                    "type": "string"
+                },
+                "paymentStatus": {
+                    "description": "PaymentStatus is that of the latest payment, or empty if there is none.",
                     "type": "string"
                 },
                 "refundedCents": {

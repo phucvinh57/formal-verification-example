@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/application"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/catalog"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/customer"
@@ -34,14 +35,28 @@ const (
 )
 
 type shop struct {
-	t   *testing.T
-	url string
-	svc application.Services
+	t        *testing.T
+	url      string
+	svc      application.Services
+	pool     *pgxpool.Pool // for the test itself, so that it never starves the API
+	provider *cardprovider.Provider
 }
 
-// newShop starts the API on a freshly seeded database. These tests delete all
-// data, so they only run against TEST_DATABASE_URL.
+type options struct {
+	orderTTL time.Duration
+	cacheTTL time.Duration
+	// wrap lets a test step in between the services and the database.
+	wrap func(application.Store) application.Store
+}
+
 func newShop(t *testing.T, orderTTL time.Duration) *shop {
+	t.Helper()
+	return newShopWith(t, options{orderTTL: orderTTL, cacheTTL: time.Minute})
+}
+
+// newShopWith starts the API on a freshly seeded database. These tests delete all
+// data, so they only run against TEST_DATABASE_URL.
+func newShopWith(t *testing.T, opt options) *shop {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
@@ -59,16 +74,25 @@ func newShop(t *testing.T, orderTTL time.Duration) *shop {
 	if err := postgres.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	testPool, err := postgres.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(testPool.Close)
 	provider := cardprovider.NewProvider(cardprovider.Settings{})
 	hub := events.NewHub()
 	db := postgres.NewStore(pool)
+	var store application.Store = db
+	if opt.wrap != nil {
+		store = opt.wrap(store)
+	}
 	svc := application.NewServices(application.Dependencies{
-		Store: db, Reports: db.Reports(), Cache: cache.NewProducts(time.Minute), Events: hub,
-		Gateway: cardprovider.NewClient(provider, time.Second), OrderTTL: orderTTL,
+		Store: store, Reports: db.Reports(), Cache: cache.NewProducts(opt.cacheTTL), Events: hub,
+		Gateway: cardprovider.NewClient(provider, time.Second), OrderTTL: opt.orderTTL,
 	})
 	srv := httptest.NewServer(httpapi.New(svc, hub, provider))
 	t.Cleanup(srv.Close)
-	return &shop{t: t, url: srv.URL, svc: svc}
+	return &shop{t: t, url: srv.URL, svc: svc, pool: testPool, provider: provider}
 }
 
 func (s *shop) call(user int, method, path string, body, into any) int {

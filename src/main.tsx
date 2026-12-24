@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
@@ -21,12 +21,22 @@ function AdminOnly() {
   return user.role === "admin" ? <Outlet /> : <Navigate to="/" replace />;
 }
 
+/** Switching users remounts everything below, so nothing of the previous user stays on the page. */
+function UserCart({ children }: { children: ReactNode }) {
+  const { user } = useUser();
+  return (
+    <CartProvider key={user.id} userId={user.id}>
+      {children}
+    </CartProvider>
+  );
+}
+
 // biome-ignore lint/style/noNonNullAssertion: <allow>
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <UserProvider>
-        <CartProvider>
+        <UserCart>
           <Routes>
             <Route element={<Layout />}>
               <Route index element={<Catalog />} />
@@ -44,7 +54,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="*" element={<p className="muted">Page not found.</p>} />
             </Route>
           </Routes>
-        </CartProvider>
+        </UserCart>
       </UserProvider>
     </BrowserRouter>
   </StrictMode>,

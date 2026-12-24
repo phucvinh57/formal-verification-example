@@ -14,40 +14,50 @@ type entry struct {
 }
 
 type Products struct {
-	mu      sync.RWMutex
+	mu      sync.Mutex
 	ttl     time.Duration
 	entries map[int64]entry
+	// versions counts the invalidations of each product, so that Put can tell
+	// that a product was read before its latest change.
+	versions map[int64]uint64
 }
 
 func NewProducts(ttl time.Duration) *Products {
-	return &Products{ttl: ttl, entries: make(map[int64]entry)}
+	return &Products{ttl: ttl, entries: make(map[int64]entry), versions: make(map[int64]uint64)}
 }
 
-func (c *Products) Get(id int64) (catalog.Product, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	e, ok := c.entries[id]
-	if !ok {
-		return catalog.Product{}, false
-	}
-	if time.Now().After(e.expiresAt) {
-		delete(c.entries, id)
-		return catalog.Product{}, false
-	}
-	return e.product, true
-}
-
-func (c *Products) Put(p catalog.Product) {
+// Get returns a cached product. On a miss, pass the version to Put.
+func (c *Products) Get(id int64) (p catalog.Product, version uint64, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.entries[p.ID] = entry{product: p, expiresAt: time.Now().Add(c.ttl)}
+
+	e, ok := c.entries[id]
+	if ok && time.Now().After(e.expiresAt) {
+		delete(c.entries, id)
+		ok = false
+	}
+	if !ok {
+		return catalog.Product{}, c.versions[id], false
+	}
+	return e.product, c.versions[id], true
 }
 
+// Put caches a product that was read after Get returned the version, unless the
+// product has been invalidated since.
+func (c *Products) Put(p catalog.Product, version uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.versions[p.ID] == version {
+		c.entries[p.ID] = entry{product: p, expiresAt: time.Now().Add(c.ttl)}
+	}
+}
+
+// Invalidate must be called after the change has been committed.
 func (c *Products) Invalidate(ids ...int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, id := range ids {
 		delete(c.entries, id)
+		c.versions[id]++
 	}
 }

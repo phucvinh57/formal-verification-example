@@ -67,6 +67,8 @@ export interface Order {
   refundedCents: number;
   couponCode?: string;
   paymentMethod?: "wallet" | "card";
+  /** Of the latest payment. */
+  paymentStatus?: "processing" | "succeeded" | "failed" | "reversing" | "reversed";
   createdAt: string;
   expiresAt: string;
   items?: OrderItem[];

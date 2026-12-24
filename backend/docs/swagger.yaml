@@ -167,6 +167,9 @@ definitions:
     type: object
   httpapi.errorResponse:
     properties:
+      code:
+        description: Code is set for problems that clients may want to recognise.
+        type: string
       error:
         type: string
     type: object
@@ -187,6 +190,7 @@ definitions:
   httpapi.quantityInput:
     properties:
       quantity:
+        minimum: 0
         type: integer
     type: object
   httpapi.refundInput:
@@ -249,6 +253,10 @@ definitions:
           $ref: '#/definitions/order.Item'
         type: array
       paymentMethod:
+        type: string
+      paymentStatus:
+        description: PaymentStatus is that of the latest payment, or empty if there
+          is none.
         type: string
       refundedCents:
         type: integer
@@ -884,6 +892,38 @@ paths:
       security:
       - UserID: []
       summary: Set the quantity of a cart item (0 removes it)
+      tags:
+      - cart
+  /cart/items/{id}/remove-one:
+    post:
+      parameters:
+      - description: Product ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/cart.Cart'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpapi.errorResponse'
+      security:
+      - UserID: []
+      summary: Remove one unit of a cart item
       tags:
       - cart
   /checkout:

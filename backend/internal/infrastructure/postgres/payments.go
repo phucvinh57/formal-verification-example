@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/payment"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/shared"
 )
@@ -23,10 +24,21 @@ func (r payments) Update(ctx context.Context, id int64, status, ref string) erro
 	return err
 }
 
+const paymentQuery = `SELECT id, order_id, method, amount_cents, status, provider_ref FROM payments `
+
 func (r payments) Succeeded(ctx context.Context, orderID int64) (payment.Payment, error) {
-	var p payment.Payment
-	err := r.db.QueryRow(ctx, `SELECT id, order_id, method, amount_cents, status, provider_ref
-		FROM payments WHERE order_id = $1 AND status = 'succeeded'`, orderID).
-		Scan(&p.ID, &p.OrderID, &p.Method, &p.AmountCents, &p.Status, &p.ProviderRef)
+	rows, err := r.db.Query(ctx, paymentQuery+`WHERE order_id = $1 AND status = 'succeeded'`, orderID)
+	if err != nil {
+		return payment.Payment{}, err
+	}
+	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[payment.Payment])
 	return p, notFound(err)
+}
+
+func (r payments) ListReversing(ctx context.Context) ([]payment.Payment, error) {
+	rows, err := r.db.Query(ctx, paymentQuery+`WHERE status = 'reversing' ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[payment.Payment])
 }

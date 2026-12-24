@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/order"
@@ -40,44 +41,25 @@ func (s *OrderService) Cancel(ctx context.Context, userID, orderID int64) (order
 	if _, err := s.Order(ctx, userID, orderID); err != nil {
 		return order.Order{}, err
 	}
-
-	var o order.Order
-	var refundCents int64
-	err := s.store.InTx(ctx, func(tx Repositories) error {
-		var err error
-		o, err = tx.Orders.Lock(ctx, orderID)
-		if err != nil {
-			return err
-		}
+	return s.returnMoney(ctx, orderID, func(o order.Order) (int64, closing, error) {
 		c, err := o.Cancellation()
-		if err != nil {
-			return err
-		}
-		refundCents = c.RefundCents
-		if c.ReleaseReservation {
-			if err := releaseReserved(ctx, tx, o.Items); err != nil {
+		return c.RefundCents, func(ctx context.Context, tx Repositories) error {
+			if c.ReleaseReservation {
+				if err := releaseReserved(ctx, tx, o.Items); err != nil {
+					return err
+				}
+			}
+			if c.RestoreStock {
+				if err := restoreStock(ctx, tx, o.Items, "Cancelled order"); err != nil {
+					return err
+				}
+			}
+			if err := tx.Coupons.ReleaseRedemption(ctx, orderID); err != nil {
 				return err
 			}
-		}
-		if c.RestoreStock {
-			if err := restoreStock(ctx, tx, o.Items, "Cancelled order"); err != nil {
-				return err
-			}
-			if err := recordRefund(ctx, tx, o, refundCents); err != nil {
-				return err
-			}
-		}
-		if err := tx.Coupons.ReleaseRedemption(ctx, orderID); err != nil {
-			return err
-		}
-		return tx.Orders.SetStatus(ctx, orderID, order.StatusCancelled)
+			return tx.Orders.SetStatus(ctx, orderID, order.StatusCancelled)
+		}, err
 	})
-	if err != nil {
-		return order.Order{}, err
-	}
-	s.refundCard(ctx, o, refundCents)
-	s.orderChanged(orderID, order.StatusCancelled, o.Items)
-	return s.repos.Orders.Get(ctx, orderID)
 }
 
 // Refund gives back part or all of what the customer paid.
@@ -85,35 +67,97 @@ func (s *OrderService) Refund(ctx context.Context, orderID, cents int64) (order.
 	if err := order.CheckRefundAmount(cents); err != nil {
 		return order.Order{}, err
 	}
+	return s.returnMoney(ctx, orderID, func(o order.Order) (int64, closing, error) {
+		effect, err := o.Refund(cents)
+		return cents, func(ctx context.Context, tx Repositories) error {
+			if effect.RestoreStock {
+				if err := restoreStock(ctx, tx, o.Items, "Refunded order"); err != nil {
+					return err
+				}
+			}
+			if !effect.Full {
+				return nil
+			}
+			return tx.Orders.SetStatus(ctx, orderID, order.StatusRefunded)
+		}, err
+	})
+}
 
-	var o order.Order
+// closing is what a cancellation or refund changes besides returning money.
+type closing func(ctx context.Context, tx Repositories) error
+
+// returnMoney gives money back and then closes the order, or leaves the order as it
+// was if the money can't go back. decide sees the locked order.
+//
+// A wallet is credited in one transaction. For a card the provider has to be asked
+// in between, so the refund is first recorded as pending. That blocks every other
+// change to the order, and the refund only shows once the provider has agreed.
+func (s *OrderService) returnMoney(
+	ctx context.Context, orderID int64, decide func(order.Order) (int64, closing, error),
+) (order.Order, error) {
+	ctx = context.WithoutCancel(ctx) // a closed tab must not stop this halfway
+
+	var (
+		o        order.Order
+		cents    int64
+		finish   closing
+		refundID int64
+		chargeID string
+	)
 	err := s.store.InTx(ctx, func(tx Repositories) error {
 		var err error
-		o, err = tx.Orders.Get(ctx, orderID)
-		if err != nil {
+		if o, err = tx.Orders.Lock(ctx, orderID); err != nil {
 			return err
 		}
-		effect, err := o.Refund(cents)
-		if err != nil {
+		if cents, finish, err = decide(o); err != nil {
 			return err
 		}
-		if err := recordRefund(ctx, tx, o, cents); err != nil {
-			return err
+		if cents == 0 {
+			return finish(ctx, tx)
 		}
-		if !effect.Full {
-			return nil
-		}
-		if effect.RestoreStock {
-			if err := restoreStock(ctx, tx, o.Items, "Refunded order"); err != nil {
+		if o.PaymentMethod == payment.MethodCard {
+			p, err := tx.Payments.Succeeded(ctx, orderID)
+			if err != nil {
 				return err
 			}
+			chargeID = p.ProviderRef
+			refundID, err = tx.Orders.InsertRefund(ctx, orderID, cents, order.RefundPending)
+			return err
 		}
-		return tx.Orders.SetStatus(ctx, orderID, order.StatusRefunded)
+		if _, err := tx.Orders.InsertRefund(ctx, orderID, cents, order.RefundCompleted); err != nil {
+			return err
+		}
+		if err := finish(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Customers.CreditWallet(ctx, o.UserID, cents)
 	})
 	if err != nil {
 		return order.Order{}, err
 	}
-	s.refundCard(ctx, o, cents)
+
+	if refundID != 0 {
+		if err := s.gateway.Refund(chargeID, cents); err != nil {
+			log.Printf("order %d: refund charge %s: %v", orderID, chargeID, err)
+			if err := s.repos.Orders.SetRefundStatus(ctx, refundID, order.RefundFailed); err != nil {
+				return order.Order{}, err
+			}
+			return order.Order{}, &shared.Error{Kind: shared.KindPayment,
+				Message: "The card provider refused the refund, so nothing has changed. Please try again."}
+		}
+		err := s.store.InTx(ctx, func(tx Repositories) error {
+			if _, err := tx.Orders.Lock(ctx, orderID); err != nil {
+				return err
+			}
+			if err := tx.Orders.SetRefundStatus(ctx, refundID, order.RefundCompleted); err != nil {
+				return err
+			}
+			return finish(ctx, tx)
+		})
+		if err != nil {
+			return order.Order{}, fmt.Errorf("record refund %d, already returned to charge %s: %w", refundID, chargeID, err)
+		}
+	}
 
 	updated, err := s.repos.Orders.Get(ctx, orderID)
 	if err != nil {
@@ -123,37 +167,13 @@ func (s *OrderService) Refund(ctx context.Context, orderID, cents int64) (order.
 	return updated, nil
 }
 
-func recordRefund(ctx context.Context, tx Repositories, o order.Order, cents int64) error {
-	if err := tx.Orders.InsertRefund(ctx, o.ID, cents, "completed"); err != nil {
-		return err
-	}
-	if o.PaymentMethod == payment.MethodWallet {
-		return tx.Customers.CreditWallet(ctx, o.UserID, cents)
-	}
-	return nil
-}
-
-// refundCard asks the provider to return money for orders paid by card.
-func (s *OrderService) refundCard(ctx context.Context, o order.Order, cents int64) {
-	if o.PaymentMethod != payment.MethodCard || cents == 0 {
-		return
-	}
-	p, err := s.repos.Payments.Succeeded(ctx, o.ID)
-	if err != nil {
-		log.Printf("order %d: find payment to refund: %v", o.ID, err)
-		return
-	}
-	if err := s.gateway.Refund(p.ProviderRef, cents); err != nil {
-		log.Printf("order %d: refund charge %s: %v", o.ID, p.ProviderRef, err)
-	}
-}
-
 // Advance records that an order has been shipped or delivered.
 func (s *OrderService) Advance(ctx context.Context, orderID int64, next order.Status) (order.Order, error) {
 	if err := order.CheckFulfilmentTarget(next); err != nil {
 		return order.Order{}, err
 	}
 
+	ctx = context.WithoutCancel(ctx) // browsers have to hear of a committed change
 	var o order.Order
 	err := s.store.InTx(ctx, func(tx Repositories) error {
 		var err error
@@ -182,31 +202,63 @@ func (s *OrderService) ExpireOrders(ctx context.Context) (int, error) {
 	expired := 0
 	var errs []error
 	for _, id := range ids {
-		if err := s.expire(ctx, id); err != nil {
+		done, err := s.expire(ctx, id)
+		if err != nil {
 			errs = append(errs, err)
-			continue
 		}
-		expired++
+		if done {
+			expired++
+		}
 	}
 	return expired, errors.Join(errs...)
 }
 
-func (s *OrderService) expire(ctx context.Context, orderID int64) error {
-	var items []order.Item
+// expire reports whether it closed the order, which may have been paid or cancelled
+// since it was listed.
+func (s *OrderService) expire(ctx context.Context, orderID int64) (bool, error) {
+	var o order.Order
+	expired := false
 	err := s.store.InTx(ctx, func(tx Repositories) error {
-		if err := tx.Orders.SetStatus(ctx, orderID, order.StatusExpired); err != nil {
-			return err
-		}
 		var err error
-		items, err = tx.Orders.ListItems(ctx, orderID)
-		if err != nil {
+		o, err = tx.Orders.Lock(ctx, orderID)
+		if err != nil || o.Status != order.StatusPending {
 			return err
 		}
-		return releaseReserved(ctx, tx, items)
+		if err := releaseReserved(ctx, tx, o.Items); err != nil {
+			return err
+		}
+		if err := tx.Coupons.ReleaseRedemption(ctx, orderID); err != nil {
+			return err
+		}
+		expired = true
+		return tx.Orders.SetStatus(ctx, orderID, order.StatusExpired)
 	})
-	if err != nil {
-		return err
+	if err != nil || !expired {
+		return false, err
 	}
-	s.orderChanged(orderID, order.StatusExpired, items)
-	return nil
+	s.orderChanged(orderID, order.StatusExpired, o.Items)
+	return true, nil
+}
+
+// ReturnCharges tries again to return the money of cards that were charged for
+// orders which had already closed. It reports how many it returned.
+func (s *OrderService) ReturnCharges(ctx context.Context) (int, error) {
+	payments, err := s.repos.Payments.ListReversing(ctx)
+	if err != nil {
+		return 0, err
+	}
+	returned := 0
+	var errs []error
+	for _, p := range payments {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := reverse(context.WithoutCancel(ctx), s.repos, s.gateway, p); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		s.paymentChanged(ctx, s.repos, p.OrderID)
+		returned++
+	}
+	return returned, errors.Join(errs...)
 }

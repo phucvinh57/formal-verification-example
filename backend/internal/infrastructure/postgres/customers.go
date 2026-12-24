@@ -15,9 +15,19 @@ func (r customers) List(ctx context.Context) ([]customer.User, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[customer.User])
 }
 
+const userQuery = `SELECT id, name, role, wallet_cents FROM users WHERE id = $1`
+
 func (r customers) Get(ctx context.Context, id int64) (customer.User, error) {
+	return r.find(ctx, userQuery, id)
+}
+
+func (r customers) Lock(ctx context.Context, id int64) (customer.User, error) {
+	return r.find(ctx, userQuery+` FOR NO KEY UPDATE`, id)
+}
+
+func (r customers) find(ctx context.Context, sql string, id int64) (customer.User, error) {
 	var u customer.User
-	err := r.db.QueryRow(ctx, `SELECT id, name, role, wallet_cents FROM users WHERE id = $1`, id).
+	err := r.db.QueryRow(ctx, sql, id).
 		Scan(&u.ID, &u.Name, &u.Role, &u.WalletCents)
 	return u, notFound(err)
 }

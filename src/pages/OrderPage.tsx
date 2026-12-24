@@ -1,44 +1,85 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { StatusBadge } from "../components/StatusBadge";
 import { dateTime, message, money } from "../format";
+import { useLatest } from "../state/latest";
 import { useUser } from "../state/user";
 import type { Order } from "../types";
 
+/** Every order gets a page of its own, so late answers for another one go nowhere. */
 export function OrderPage() {
   const { id } = useParams();
+  return <OrderView key={id} id={Number(id)} />;
+}
+
+/** Explains a payment that hasn't paid for the order. */
+function paymentNotice({ status, paymentStatus }: Order) {
+  const open = status === "pending";
+  switch (paymentStatus) {
+    case "processing":
+      return open
+        ? "Your payment is being processed. This page updates when it is done."
+        : "This order closed during your payment. If your card is charged, the money goes back.";
+    case "failed":
+      return open ? "Your last payment failed and you haven't been charged. Please try again." : "";
+    case "reversing":
+      return "This order closed during your payment. We are returning the money to your card.";
+    case "reversed":
+      return "This order closed during your payment. Your card has not been charged, or the money has gone back.";
+  }
+  return "";
+}
+
+function OrderView({ id }: { id: number }) {
   const { user, refreshUser } = useUser();
   const [order, setOrder] = useState<Order | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const startLoad = useLatest();
+
   const load = useCallback(async () => {
-    setOrder(await api<Order>("GET", `/orders/${id}`));
-  }, [id]);
+    const isLatest = startLoad();
+    try {
+      const found = await api<Order>("GET", `/orders/${id}`);
+      if (isLatest()) setOrder(found);
+    } catch (err) {
+      if (isLatest()) setError(message(err));
+    }
+  }, [id, startLoad]);
 
   useEffect(() => {
-    setOrder(null);
-    setError("");
-    load().catch((err) => setError(message(err)));
-
+    const reload = () => {
+      setError(""); // it was about the order as it was before
+      load();
+      refreshUser().catch(console.error); // a refund may have changed the wallet
+    };
+    load();
     const source = new EventSource(`/api/orders/${id}/events?user=${user.id}`);
-    source.onmessage = () => load().catch((err) => setError(message(err)));
+    // Changes made before the stream opened, or while it was down, send no event.
+    source.onopen = reload;
+    source.onmessage = reload;
     return () => source.close();
-  }, [id, user.id, load]);
+  }, [id, user.id, load, refreshUser]);
 
   async function act(path: string, body?: unknown) {
     setBusy(true);
     setError("");
     try {
-      setOrder(await api<Order>("POST", `/orders/${id}/${path}`, body));
-      await refreshUser();
+      await api<Order>("POST", `/orders/${id}/${path}`, body);
     } catch (err) {
-      setError(message(err));
-    } finally {
-      setBusy(false);
+      // The page shows the payment's own status instead, which is never out of date.
+      if (!(err instanceof ApiError && err.code === "see_payment_status")) setError(message(err));
     }
+    // Also after an error: the order may have changed meanwhile, which is often the reason.
+    await load();
+    setBusy(false);
+    refreshUser().catch(console.error);
   }
+
+  const notice = order && (error || paymentNotice(order));
+  const processing = order?.paymentStatus === "processing";
 
   if (!order) return <p className={error ? "notice error" : "muted"}>{error || "Loading…"}</p>;
 
@@ -90,14 +131,14 @@ export function OrderPage() {
             </li>
           )}
         </ul>
-        {error && <p className="notice error">{error}</p>}
+        {notice && <p className="notice error">{notice}</p>}
         <div className="toolbar">
           {order.status === "pending" && (
             <>
-              <button disabled={busy} onClick={() => act("pay", { method: "wallet" })}>
+              <button disabled={busy || processing} onClick={() => act("pay", { method: "wallet" })}>
                 Pay with wallet
               </button>
-              <button disabled={busy} onClick={() => act("pay", { method: "card" })}>
+              <button disabled={busy || processing} onClick={() => act("pay", { method: "card" })}>
                 Pay with card
               </button>
             </>

@@ -16,14 +16,19 @@ export function Catalog() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
     const query = new URLSearchParams({ q: search, category });
     api<Product[]>("GET", `/products?${query}`)
       .then((found) => {
+        if (!active) return;
         setProducts(found);
         setError("");
       })
-      .catch((err) => setError(message(err)))
-      .finally(() => setLoading(false));
+      .catch((err) => active && setError(message(err)))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
   }, [search, category]);
 
   async function add(product: Product) {

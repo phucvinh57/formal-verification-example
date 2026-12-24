@@ -3,6 +3,7 @@ package order
 
 import (
 	"time"
+	"unicode/utf8"
 
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/shared"
 )
@@ -24,29 +25,33 @@ var Statuses = []Status{
 	StatusCancelled, StatusExpired, StatusRefunded,
 }
 
-// CountsAsRevenue reports whether orders in this status have earned money.
-func (s Status) CountsAsRevenue() bool {
-	switch s {
-	case StatusPaid, StatusShipped, StatusDelivered:
-		return true
-	}
-	return false
-}
+// RefundStatus tells whether the money of a refund has gone back.
+type RefundStatus string
+
+const (
+	RefundPending   RefundStatus = "pending" // the card provider is working on it
+	RefundCompleted RefundStatus = "completed"
+	RefundFailed    RefundStatus = "failed"
+)
 
 type Order struct {
-	ID            int64     `json:"id"`
-	UserID        int64     `json:"userId"`
-	UserName      string    `json:"userName"`
-	Status        Status    `json:"status"`
-	SubtotalCents int64     `json:"subtotalCents"`
-	DiscountCents int64     `json:"discountCents"`
-	TotalCents    int64     `json:"totalCents"`
-	RefundedCents int64     `json:"refundedCents"`
-	CouponCode    string    `json:"couponCode,omitempty"`
-	PaymentMethod string    `json:"paymentMethod,omitempty"`
+	ID            int64  `json:"id"`
+	UserID        int64  `json:"userId"`
+	UserName      string `json:"userName"`
+	Status        Status `json:"status"`
+	SubtotalCents int64  `json:"subtotalCents"`
+	DiscountCents int64  `json:"discountCents"`
+	TotalCents    int64  `json:"totalCents"`
+	RefundedCents int64  `json:"refundedCents"`
+	CouponCode    string `json:"couponCode,omitempty"`
+	PaymentMethod string `json:"paymentMethod,omitempty"`
+	// PaymentStatus is that of the latest payment, or empty if there is none.
+	PaymentStatus string    `json:"paymentStatus,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 	ExpiresAt     time.Time `json:"expiresAt"`
 	Items         []Item    `json:"items,omitempty"`
+	// RefundPending blocks every other change until the card provider has answered.
+	RefundPending bool `json:"-"`
 }
 
 type Item struct {
@@ -97,14 +102,36 @@ type Cancellation struct {
 	RefundCents        int64
 }
 
+func (o Order) checkNoPendingRefund() error {
+	if o.RefundPending {
+		return shared.Conflict("A refund for this order is in progress. Please try again in a moment.")
+	}
+	return nil
+}
+
+func (o Order) remainingCents() int64 { return o.TotalCents - o.RefundedCents }
+
 func (o Order) Cancellation() (Cancellation, error) {
+	if err := o.checkNoPendingRefund(); err != nil {
+		return Cancellation{}, err
+	}
 	switch o.Status {
 	case StatusPending:
 		return Cancellation{ReleaseReservation: true}, nil
 	case StatusPaid:
-		return Cancellation{RestoreStock: true, RefundCents: o.TotalCents}, nil
+		return Cancellation{RestoreStock: true, RefundCents: o.remainingCents()}, nil
 	}
 	return Cancellation{}, shared.Conflict("This order is %s and can't be cancelled.", o.Status)
+}
+
+const maxKeyLength = 200
+
+// CheckIdempotencyKey validates a key that a client has made up. It may be empty.
+func CheckIdempotencyKey(key string) error {
+	if len(key) > maxKeyLength || !utf8.ValidString(key) {
+		return shared.Invalid("Use an Idempotency-Key of at most %d characters of text.", maxKeyLength)
+	}
+	return nil
 }
 
 func CheckRefundAmount(cents int64) error {
@@ -121,12 +148,15 @@ type RefundEffect struct {
 }
 
 func (o Order) Refund(cents int64) (RefundEffect, error) {
+	if err := o.checkNoPendingRefund(); err != nil {
+		return RefundEffect{}, err
+	}
 	switch o.Status {
 	case StatusPaid, StatusShipped, StatusDelivered:
 	default:
 		return RefundEffect{}, shared.Conflict("This order is %s and can't be refunded.", o.Status)
 	}
-	remaining := o.TotalCents - o.RefundedCents
+	remaining := o.remainingCents()
 	if cents > remaining {
 		return RefundEffect{}, shared.Conflict("Only $%.2f of this order can still be refunded.", float64(remaining)/100)
 	}
@@ -134,6 +164,7 @@ func (o Order) Refund(cents int64) (RefundEffect, error) {
 	return RefundEffect{Full: full, RestoreStock: full && o.Status == StatusPaid}, nil
 }
 
+// fulfilmentStep has only the statuses that an order goes through once it is paid.
 var fulfilmentStep = map[Status]int{
 	StatusPaid:      1,
 	StatusShipped:   2,
@@ -149,7 +180,11 @@ func CheckFulfilmentTarget(next Status) error {
 
 // Advance marks the order shipped or delivered.
 func (o *Order) Advance(next Status) error {
-	if fulfilmentStep[next] <= fulfilmentStep[o.Status] {
+	if err := o.checkNoPendingRefund(); err != nil {
+		return err
+	}
+	step, paid := fulfilmentStep[o.Status]
+	if !paid || fulfilmentStep[next] <= step {
 		return shared.Conflict("This order is %s and can't be marked %s.", o.Status, next)
 	}
 	o.Status = next

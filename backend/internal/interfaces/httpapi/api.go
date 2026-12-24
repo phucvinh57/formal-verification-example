@@ -51,6 +51,7 @@ func New(svc application.Services, hub *events.Hub, provider *cardprovider.Provi
 	user.POST("/cart/items", a.addToCart)
 	user.PATCH("/cart/items/:id", a.setCartQuantity)
 	user.DELETE("/cart/items/:id", a.removeFromCart)
+	user.POST("/cart/items/:id/remove-one", a.removeOneFromCart)
 	user.POST("/checkout/quote", a.quote)
 	user.POST("/checkout", a.checkout)
 	user.GET("/orders", a.listOrders)
@@ -76,6 +77,8 @@ func New(svc application.Services, hub *events.Hub, provider *cardprovider.Provi
 
 type errorResponse struct {
 	Error string `json:"error"`
+	// Code is set for problems that clients may want to recognise.
+	Code string `json:"code,omitempty"`
 }
 
 func badRequest(message string) error {
@@ -93,7 +96,7 @@ func handleError(c *echo.Context, err error) {
 		return
 	}
 
-	status, message := http.StatusInternalServerError, "Something went wrong."
+	status, message, code := http.StatusInternalServerError, "Something went wrong.", ""
 	var he *echo.HTTPError
 	var se *shared.Error
 	var coder echo.HTTPStatusCoder
@@ -101,7 +104,7 @@ func handleError(c *echo.Context, err error) {
 	case errors.As(err, &he):
 		status, message = he.Code, he.Message
 	case errors.As(err, &se):
-		message = se.Message
+		message, code = se.Message, se.Code
 		switch se.Kind {
 		case shared.KindConflict:
 			status = http.StatusConflict
@@ -120,7 +123,7 @@ func handleError(c *echo.Context, err error) {
 	default:
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 	}
-	if err := c.JSON(status, errorResponse{Error: message}); err != nil {
+	if err := c.JSON(status, errorResponse{Error: message, Code: code}); err != nil {
 		log.Printf("write response: %v", err)
 	}
 }

@@ -20,9 +20,10 @@ type chargeResult struct {
 	err error
 }
 
-// Charge takes a card payment, giving up after the client's timeout.
-func (c *Client) Charge(orderID, cents int64) (string, error) {
-	result := make(chan chargeResult)
+// Charge takes a card payment. After the client's timeout it returns ErrTimeout and
+// passes the provider's answer to late instead, once it arrives.
+func (c *Client) Charge(orderID, cents int64, late func(chargeID string, err error)) (string, error) {
+	result := make(chan chargeResult, 1)
 	go func() {
 		id, err := c.provider.Charge(orderID, cents)
 		result <- chargeResult{id: id, err: err}
@@ -32,6 +33,10 @@ func (c *Client) Charge(orderID, cents int64) (string, error) {
 	case r := <-result:
 		return r.id, r.err
 	case <-time.After(c.timeout):
+		go func() {
+			r := <-result
+			late(r.id, r.err)
+		}()
 		return "", payment.ErrTimeout
 	}
 }

@@ -2,8 +2,6 @@ package application
 
 import (
 	"context"
-	"slices"
-	"sync"
 
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/catalog"
 	"github.com/phucvinh57/formal-verification-example/backend/internal/domain/order"
@@ -15,6 +13,7 @@ type StatusSummary struct {
 	Status     order.Status `json:"status"`
 	Orders     int          `json:"orders"`
 	TotalCents int64        `json:"totalCents"`
+	NetCents   int64        `json:"-"` // money received minus money refunded
 }
 
 type TopProduct struct {
@@ -34,7 +33,8 @@ type Dashboard struct {
 
 // ReportQueries reads figures that span several aggregates.
 type ReportQueries interface {
-	SummariseStatus(ctx context.Context, status order.Status) (StatusSummary, error)
+	// SummariseOrders returns the statuses that have orders, all from one snapshot.
+	SummariseOrders(ctx context.Context) ([]StatusSummary, error)
 	ListTopProducts(ctx context.Context, limit int) ([]TopProduct, error)
 }
 
@@ -43,57 +43,30 @@ type ReportService struct {
 	queries ReportQueries
 }
 
-// Dashboard gathers the sales overview, running its queries in parallel.
+// Dashboard gathers the sales overview.
 func (s *ReportService) Dashboard(ctx context.Context) (Dashboard, error) {
-	var (
-		d        Dashboard
-		wg       sync.WaitGroup
-		firstErr error
-	)
+	summaries, err := s.queries.SummariseOrders(ctx)
+	if err != nil {
+		return Dashboard{}, err
+	}
+	byStatus := make(map[order.Status]StatusSummary, len(summaries))
+	for _, sum := range summaries {
+		byStatus[sum.Status] = sum
+	}
 
+	var d Dashboard
 	for _, status := range order.Statuses {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sum, err := s.queries.SummariseStatus(ctx, status)
-			if err != nil {
-				firstErr = err
-				return
-			}
-			d.Orders += sum.Orders
-			if status.CountsAsRevenue() {
-				d.RevenueCents += sum.TotalCents
-			}
-			d.ByStatus = append(d.ByStatus, sum)
-		}()
+		sum := byStatus[status]
+		sum.Status = status
+		d.Orders += sum.Orders
+		d.RevenueCents += sum.NetCents
+		d.ByStatus = append(d.ByStatus, sum)
 	}
-
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		top, err := s.queries.ListTopProducts(ctx, 5)
-		if err != nil {
-			firstErr = err
-			return
-		}
-		d.TopProducts = top
-	}()
-	go func() {
-		defer wg.Done()
-		low, err := s.repos.Products.ListLowStock(ctx, lowStockThreshold)
-		if err != nil {
-			firstErr = err
-			return
-		}
-		d.LowStock = low
-	}()
-
-	wg.Wait()
-	if firstErr != nil {
-		return d, firstErr
+	if d.TopProducts, err = s.queries.ListTopProducts(ctx, 5); err != nil {
+		return Dashboard{}, err
 	}
-	slices.SortFunc(d.ByStatus, func(a, b StatusSummary) int {
-		return slices.Index(order.Statuses, a.Status) - slices.Index(order.Statuses, b.Status)
-	})
+	if d.LowStock, err = s.repos.Products.ListLowStock(ctx, lowStockThreshold); err != nil {
+		return Dashboard{}, err
+	}
 	return d, nil
 }

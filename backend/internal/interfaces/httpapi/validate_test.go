@@ -33,6 +33,7 @@ func TestTagsMatchDomain(t *testing.T) {
 	for _, n := range []int{-1, 0, 1, 100000, 100001} {
 		check(&topUpInput{AmountCents: int64(n)}, customer.CheckTopUp(int64(n)))
 		check(&addToCartInput{Quantity: n}, cart.CheckAddition(n))
+		check(&quantityInput{Quantity: n}, cart.CheckQuantity(n))
 		check(&refundInput{AmountCents: int64(n)}, order.CheckRefundAmount(int64(n)))
 		_, err := catalog.RestockNote(n, "")
 		check(&restockInput{Quantity: n}, err)

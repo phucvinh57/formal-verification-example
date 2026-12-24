@@ -3,10 +3,17 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { message, money } from "../format";
 import { useCart } from "../state/cart";
+import { useMounted } from "../state/latest";
 import type { Product } from "../types";
 
+/** Every product gets a page of its own, so late answers for another one go nowhere. */
 export function ProductPage() {
   const { id } = useParams();
+  return <ProductView key={id} id={Number(id)} />;
+}
+
+function ProductView({ id }: { id: number }) {
+  const mounted = useMounted();
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const [product, setProduct] = useState<Product | null>(null);
@@ -24,7 +31,7 @@ export function ProductPage() {
   async function add() {
     try {
       await addToCart(product!.id, quantity);
-      navigate("/cart");
+      if (mounted.current) navigate("/cart");
     } catch (err) {
       setError(message(err));
     }

@@ -4,6 +4,15 @@ export function setApiUser(id: number) {
   currentUserId = id;
 }
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
 export async function api<T>(
   method: string,
   path: string,
@@ -21,7 +30,7 @@ export async function api<T>(
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(data?.error ?? "Something went wrong.");
+    throw new ApiError(data?.error ?? "Something went wrong.", data?.code);
   }
   return data as T;
 }
